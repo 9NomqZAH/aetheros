@@ -1,0 +1,49 @@
+{
+  "layer": "top",
+  "position": "top",
+  "height": 32,
+  "spacing": 8,
+  "modules-left": ["hyprland/workspaces", "hyprland/window"],
+  "modules-center": ["clock"],
+  "modules-right": ["wireplumber", "network", "cpu", "memory", "tray"],
+
+  "hyprland/workspaces": {
+    "format": "{id}",
+    "on-click": "activate"
+  },
+
+  "hyprland/window": {
+    "max-length": 48
+  },
+
+  "clock": {
+    "format": "{:%a %d %b  %H:%M}"
+  },
+
+  "wireplumber": {
+    "format": "VOL {volume}%",
+    "format-muted": "MUTED",
+    "on-click": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+  },
+
+  "network": {
+    "format-wifi": "WIFI {essid} ({signalStrength}%)",
+    "format-ethernet": "ETH {ifname}",
+    "format-disconnected": "OFFLINE",
+    "tooltip-format": "{ipaddr}/{cidr}"
+  },
+
+  "cpu": {
+    "format": "CPU {usage}%",
+    "interval": 3
+  },
+
+  "memory": {
+    "format": "MEM {percentage}%",
+    "interval": 5
+  },
+
+  "tray": {
+    "spacing": 8
+  }
+}

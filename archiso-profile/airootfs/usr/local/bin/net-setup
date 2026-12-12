@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# net-setup: Minimal interactive Wi-Fi & network status helper wrapping iwctl + systemd-networkd
+
+BOLD='\033[1m'
+CYAN='\033[1;36m'
+GREEN='\033[1;32m'
+YELLOW='\033[1;33m'
+RED='\033[1;31m'
+RESET='\033[0m'
+
+header() {
+    clear
+    printf "${CYAN}${BOLD}=== Network Setup (iwd + systemd-networkd) ===${RESET}\n\n"
+}
+
+show_status() {
+    printf "${BOLD}Active Interfaces:${RESET}\n"
+    networkctl list 2>/dev/null || ip -br addr
+    printf "\n${BOLD}DNS Status:${RESET}\n"
+    resolvectl status 2>/dev/null | grep -E "Current DNS Server|DNS Servers" | head -n 5 || true
+    echo
+}
+
+find_wifi_device() {
+    iwctl device list | awk '/station/ {print $1; exit}'
+}
+
+connect_wifi() {
+    local dev
+    dev="$(find_wifi_device || true)"
+    if [[ -z "$dev" ]]; then
+        printf "${RED}No Wi-Fi station device detected by iwd.${RESET}\n"
+        printf "Make sure iwd.service is running and your wireless driver is loaded.\n"
+        return 1
+    fi
+
+    printf "${CYAN}Using Wi-Fi device: ${BOLD}%s${RESET}\n" "$dev"
+    printf "Scanning for networks...\n"
+    iwctl station "$dev" scan || true
+    sleep 2
+
+    echo
+    iwctl station "$dev" get-networks
+    echo
+
+    read -rp "Enter SSID to connect (or blank to cancel): " ssid
+    [[ -z "$ssid" ]] && return 0
+
+    read -rsp "Passphrase for '${ssid}' (leave empty for open network): " passphrase
+    echo
+
+    if [[ -n "$passphrase" ]]; then
+        iwctl --passphrase "$passphrase" station "$dev" connect "$ssid"
+    else
+        iwctl station "$dev" connect "$ssid"
+    fi
+
+    printf "\n${YELLOW}Waiting for DHCP lease via systemd-networkd...${RESET}\n"
+    for _ in {1..10}; do
+        if ip -4 addr show dev "$dev" | grep -q "inet "; then
+            printf "${GREEN}Connected!${RESET}\n"
+            ip -4 -br addr show dev "$dev"
+            return 0
+        fi
+        sleep 1
+    done
+
+    printf "${YELLOW}Association succeeded, still waiting for IP address. Check 'networkctl status %s'.${RESET}\n" "$dev"
+}
+
+disconnect_wifi() {
+    local dev
+    dev="$(find_wifi_device || true)"
+    if [[ -n "$dev" ]]; then
+        iwctl station "$dev" disconnect
+        printf "${GREEN}Disconnected %s.${RESET}\n" "$dev"
+    else
+        printf "${RED}No Wi-Fi device found.${RESET}\n"
+    fi
+}
+
+main() {
+    while true; do
+        header
+        show_status
+        printf "  1) Scan & Connect to Wi-Fi\n"
+        printf "  2) Disconnect Wi-Fi\n"
+        printf "  3) Test Internet Connectivity (ping archlinux.org)\n"
+        printf "  4) Launch raw iwctl shell\n"
+        printf "  q) Quit\n\n"
+        read -rp "Select option: " choice
+
+        case "$choice" in
+            1) connect_wifi || true; read -rp "Press Enter to continue..." _ ;;
+            2) disconnect_wifi || true; read -rp "Press Enter to continue..." _ ;;
+            3) ping -c 3 archlinux.org || true; read -rp "Press Enter to continue..." _ ;;
+            4) iwctl ;;
+            q|Q) exit 0 ;;
+            *) ;;
+        esac
+    done
+}
+
+main "$@"

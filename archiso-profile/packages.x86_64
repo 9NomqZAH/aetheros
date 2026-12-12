@@ -1,0 +1,80 @@
+# ==============================================================================
+# AetherOS - Zero-Bloat Package Manifest (x86_64)
+# Audited strictly for: Wayland (Hyprland), NVIDIA Gaming Drivers, Audio/BT,
+# Minimal Networking (iwd + systemd-networkd), and Minimal User Apps ONLY.
+#
+# EXPLICITLY EXCLUDED: gcc, clang, make, cmake, git, vim, neovim, nano,
+# base-devel, dkms (on Live ISO), office suites, web browsers, steam/lutris.
+# ==============================================================================
+
+# --- Base, Kernel & Firmware (Live ISO) ---
+base
+linux
+linux-firmware
+amd-ucode
+intel-ucode
+mkinitcpio
+mkinitcpio-archiso
+syslinux
+edk2-shell
+
+# --- Disk, Partitioning & Installer Tooling ---
+arch-install-scripts
+dosfstools
+e2fsprogs
+efibootmgr
+gptfdisk
+parted
+sbctl
+sudo
+polkit
+zram-generator
+less
+which
+
+# --- Networking (Ultra-Lightweight) ---
+iwd
+systemd-resolvconf
+curl
+
+# --- Graphics, NVIDIA & Vulkan Gaming Drivers (Drivers ONLY) ---
+nvidia-open
+nvidia-utils
+lib32-nvidia-utils
+nvidia-settings
+egl-wayland
+libva-nvidia-driver
+mesa
+lib32-mesa
+vulkan-icd-loader
+lib32-vulkan-icd-loader
+vulkan-tools
+
+# --- Audio & Bluetooth ---
+pipewire
+pipewire-alsa
+pipewire-pulse
+pipewire-jack
+wireplumber
+bluez
+bluez-utils
+
+# --- Wayland Compositor (Hyprland) & Minimal Desktop Stack ---
+hyprland
+xdg-desktop-portal-hyprland
+xdg-desktop-portal-gtk
+xorg-xwayland
+waybar
+fuzzel
+mako
+wl-clipboard
+hyprpolkitagent
+qt5-wayland
+qt6-wayland
+ttf-jetbrains-mono-nerd
+noto-fonts
+
+# --- Minimal User Applications ---
+kitty
+mousepad
+yazi

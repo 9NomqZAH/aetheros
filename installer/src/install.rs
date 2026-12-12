@@ -1,0 +1,736 @@
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+use std::sync::mpsc::Sender;
+
+use anyhow::{bail, Context, Result};
+
+use crate::config::{distro_id, distro_name, partition_path, InstallConfig, KernelChoice, PartitionMode};
+use crate::system::{run_capture, run_logged, run_logged_with_stdin, InstallEvent};
+
+const CACHYOS_KEY_ID: &str = "F3B607488DB35A47";
+
+fn stage(tx: &Sender<InstallEvent>, percent: u16, title: &str) {
+    let _ = tx.send(InstallEvent::Stage {
+        title: title.to_string(),
+        percent,
+    });
+    let _ = tx.send(InstallEvent::Log(format!("\n=== [{percent}%] {title} ===")));
+}
+
+fn write_target_file(dry_run: bool, tx: &Sender<InstallEvent>, rel_path: &str, content: &str) -> Result<()> {
+    let full_path = format!("/mnt{rel_path}");
+    let _ = tx.send(InstallEvent::Log(format!("  write {full_path}")));
+    if dry_run {
+        return Ok(());
+    }
+    let p = Path::new(&full_path);
+    if let Some(parent) = p.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("Failed creating directory {}", parent.display()))?;
+    }
+    fs::write(p, content).with_context(|| format!("Failed writing {full_path}"))?;
+    Ok(())
+}
+
+pub fn execute_install(cfg: InstallConfig, tx: Sender<InstallEvent>) {
+    let res = run_pipeline(&cfg, &tx);
+    match res {
+        Ok(()) => {
+            let _ = tx.send(InstallEvent::Stage {
+                title: "Installation Complete!".to_string(),
+                percent: 100,
+            });
+            let _ = tx.send(InstallEvent::Finished(Ok(())));
+        }
+        Err(err) => {
+            let _ = tx.send(InstallEvent::Log(format!("\n[ERROR] {err:#}")));
+            let _ = tx.send(InstallEvent::Finished(Err(format!("{err:#}"))));
+        }
+    }
+}
+
+fn run_pipeline(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -> Result<()> {
+    let dry = cfg.dry_run;
+
+    // 1. Partition & Format
+    stage(tx, 5, "Preparing disk and filesystems");
+    let (efi_part, root_part) = prepare_storage(cfg, tx)?;
+
+    // 2. Mount partitions
+    stage(tx, 15, "Mounting target filesystems");
+    if !dry {
+        let _ = Command::new("umount").args(["-R", "/mnt"]).status();
+    }
+    run_logged(tx, dry, "mount", &[&root_part, "/mnt"])?;
+    run_logged(tx, dry, "mkdir", &["-p", "/mnt/boot"])?;
+    run_logged(tx, dry, "mount", &[&efi_part, "/mnt/boot"])?;
+
+    // 3. Optional CachyOS repository configuration before pacstrap
+    if cfg.kernel == KernelChoice::LinuxCachyos {
+        stage(tx, 22, "Configuring CachyOS repositories & keyring");
+        configure_cachyos_live_repo(dry, tx)?;
+    }
+
+    // 4. Pacstrap zero-bloat base + drivers + Hyprland + minimal apps
+    stage(tx, 30, "Installing zero-bloat base system via pacstrap");
+    let packages = build_package_list(cfg);
+    let mut pacstrap_args: Vec<&str> = vec!["-K", "/mnt"];
+    for pkg in &packages {
+        pacstrap_args.push(pkg);
+    }
+    run_logged(tx, dry, "pacstrap", &pacstrap_args)?;
+
+    // 5. Generate fstab
+    stage(tx, 58, "Generating /etc/fstab");
+    let fstab_out = run_capture(
+        dry,
+        "genfstab",
+        &["-U", "/mnt"],
+        "# dry-run fstab\nUUID=0000-0000 / ext4 rw,relatime 0 1\n",
+    )?;
+    write_target_file(dry, tx, "/etc/fstab", &(fstab_out + "\n"))?;
+
+    // 6. Copy pacman, networking, zram, sudoers, and /etc/skel dotfiles
+    stage(tx, 65, "Applying system, networkd/iwd, and Hyprland dotfiles");
+    copy_system_configs(cfg, tx)?;
+
+    // 7. System localization, hostname, and initramfs
+    stage(tx, 74, "Configuring timezone, locale, hostname & mkinitcpio");
+    configure_system_identity_and_initramfs(cfg, &root_part, tx)?;
+
+    // 8. User account & services
+    stage(tx, 82, "Creating user account and enabling systemd services");
+    configure_user_and_services(cfg, tx)?;
+
+    // 9. Bootloader (systemd-boot)
+    stage(tx, 88, "Installing systemd-boot and kernel boot entries");
+    configure_systemd_boot(cfg, &root_part, tx)?;
+
+    // 10. Optional Secure Boot (sbctl)
+    if cfg.enable_secure_boot {
+        stage(tx, 94, "Configuring Secure Boot keys and EFI signing (sbctl)");
+        configure_secure_boot(cfg, tx)?;
+    }
+
+    // 11. Sync & clean unmount
+    stage(tx, 98, "Syncing disks");
+    run_logged(tx, dry, "sync", &[])?;
+
+    Ok(())
+}
+
+fn prepare_storage(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -> Result<(String, String)> {
+    let dry = cfg.dry_run;
+    match cfg.partition_mode {
+        PartitionMode::AutoExt4 => {
+            if cfg.disk.is_empty() {
+                bail!("No target disk selected");
+            }
+            let efi_part = partition_path(&cfg.disk, 1);
+            let root_part = partition_path(&cfg.disk, 2);
+
+            if !dry {
+                let _ = Command::new("umount").args(["-R", "/mnt"]).status();
+            }
+            run_logged(tx, dry, "wipefs", &["-af", &cfg.disk])?;
+            run_logged(tx, dry, "parted", &["-s", &cfg.disk, "mklabel", "gpt"])?;
+            run_logged(
+                tx,
+                dry,
+                "parted",
+                &["-s", &cfg.disk, "mkpart", "ESP", "fat32", "1MiB", "1025MiB"],
+            )?;
+            run_logged(
+                tx,
+                dry,
+                "parted",
+                &["-s", &cfg.disk, "set", "1", "esp", "on"],
+            )?;
+            run_logged(
+                tx,
+                dry,
+                "parted",
+                &["-s", &cfg.disk, "mkpart", "root", "ext4", "1025MiB", "100%"],
+            )?;
+            run_logged(tx, dry, "udevadm", &["settle"])?;
+            run_logged(tx, dry, "mkfs.fat", &["-F32", "-n", "EFI", &efi_part])?;
+            run_logged(
+                tx,
+                dry,
+                "mkfs.ext4",
+                &["-F", "-L", "AETHER_ROOT", &root_part],
+            )?;
+
+            Ok((efi_part, root_part))
+        }
+        PartitionMode::Manual => {
+            if cfg.manual_efi_part.is_empty() || cfg.manual_root_part.is_empty() {
+                bail!("Manual mode requires both EFI and Root partitions");
+            }
+            if cfg.format_manual_efi {
+                run_logged(
+                    tx,
+                    dry,
+                    "mkfs.fat",
+                    &["-F32", "-n", "EFI", &cfg.manual_efi_part],
+                )?;
+            }
+            run_logged(
+                tx,
+                dry,
+                "mkfs.ext4",
+                &["-F", "-L", "AETHER_ROOT", &cfg.manual_root_part],
+            )?;
+            Ok((cfg.manual_efi_part.clone(), cfg.manual_root_part.clone()))
+        }
+    }
+}
+
+fn configure_cachyos_live_repo(dry: bool, tx: &Sender<InstallEvent>) -> Result<()> {
+    run_logged(
+        tx,
+        dry,
+        "pacman-key",
+        &["--recv-keys", CACHYOS_KEY_ID, "--keyserver", "keyserver.ubuntu.com"],
+    )?;
+    run_logged(tx, dry, "pacman-key", &["--lsign-key", CACHYOS_KEY_ID])?;
+
+    let mirrorlist = "\
+# CachyOS Repository Mirrors
+Server = https://mirror.cachyos.org/repo/$arch/$repo
+Server = https://cdn77.mirror.cachyos.org/repo/$arch/$repo
+Server = https://us.mirrors.cachyos.org/repo/$arch/$repo
+";
+    let _ = tx.send(InstallEvent::Log("  write /etc/pacman.d/cachyos-mirrorlist".to_string()));
+    if !dry {
+        fs::write("/etc/pacman.d/cachyos-mirrorlist", mirrorlist)
+            .context("Failed writing /etc/pacman.d/cachyos-mirrorlist")?;
+    }
+
+    let cachyos_pacman = "\
+# /etc/pacman.conf - AetherOS + CachyOS repositories
+[options]
+HoldPkg     = pacman glibc
+Architecture = auto
+Color
+CheckSpace
+ParallelDownloads = 8
+VerbosePkgLists
+SigLevel    = Required DatabaseOptional
+LocalFileSigLevel = Optional
+
+[cachyos]
+Include = /etc/pacman.d/cachyos-mirrorlist
+
+[core]
+Include = /etc/pacman.d/mirrorlist
+
+[extra]
+Include = /etc/pacman.d/mirrorlist
+
+[multilib]
+Include = /etc/pacman.d/mirrorlist
+";
+    let _ = tx.send(InstallEvent::Log("  update /etc/pacman.conf with [cachyos]".to_string()));
+    if !dry {
+        fs::write("/etc/pacman.conf", cachyos_pacman)
+            .context("Failed updating /etc/pacman.conf for CachyOS")?;
+    }
+    run_logged(tx, dry, "pacman", &["-Sy"])?;
+    Ok(())
+}
+
+pub fn build_package_list(cfg: &InstallConfig) -> Vec<&'static str> {
+    let mut pkgs = vec![
+        // Base & Kernel
+        "base",
+        "linux-firmware",
+        "amd-ucode",
+        "intel-ucode",
+        cfg.kernel.pkg_name(),
+        cfg.kernel.headers_pkg(),
+        "mkinitcpio",
+        "efibootmgr",
+        "dosfstools",
+        "e2fsprogs",
+        "sbctl",
+        "sudo",
+        "polkit",
+        "zram-generator",
+        "less",
+        "which",
+        // Minimal Networking
+        "iwd",
+        "systemd-resolvconf",
+        // Audio & Bluetooth
+        "pipewire",
+        "pipewire-alsa",
+        "pipewire-pulse",
+        "pipewire-jack",
+        "wireplumber",
+        "bluez",
+        "bluez-utils",
+        // Wayland Compositor & Minimal UI
+        "hyprland",
+        "xdg-desktop-portal-hyprland",
+        "xdg-desktop-portal-gtk",
+        "xorg-xwayland",
+        "waybar",
+        "fuzzel",
+        "mako",
+        "wl-clipboard",
+        "hyprpolkitagent",
+        "qt5-wayland",
+        "qt6-wayland",
+        "ttf-jetbrains-mono-nerd",
+        "noto-fonts",
+        // Minimal User Applications (NO compilers, NO vim/neovim, NO office)
+        "kitty",
+        "mousepad",
+        "yazi",
+    ];
+
+    if cfg.kernel == KernelChoice::LinuxCachyos {
+        pkgs.push("cachyos-keyring");
+        pkgs.push("cachyos-mirrorlist");
+    }
+
+    // mkinitcpio requires objcopy (binutils) to assemble Unified Kernel Images for sbctl
+    if cfg.enable_secure_boot {
+        pkgs.push("binutils");
+    }
+
+    pkgs.extend(cfg.gpu.packages());
+    pkgs
+}
+
+fn copy_system_configs(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -> Result<()> {
+    let dry = cfg.dry_run;
+
+    // Copy pacman.conf (includes multilib, and cachyos if selected)
+    if !dry {
+        if Path::new("/etc/pacman.conf").exists() {
+            fs::copy("/etc/pacman.conf", "/mnt/etc/pacman.conf")
+                .context("Failed copying /etc/pacman.conf to /mnt")?;
+        }
+        if cfg.kernel == KernelChoice::LinuxCachyos
+            && Path::new("/etc/pacman.d/cachyos-mirrorlist").exists()
+        {
+            fs::create_dir_all("/mnt/etc/pacman.d")?;
+            fs::copy(
+                "/etc/pacman.d/cachyos-mirrorlist",
+                "/mnt/etc/pacman.d/cachyos-mirrorlist",
+            )?;
+        }
+    }
+
+    // Copy curated airootfs configs into /mnt
+    let files_to_copy = [
+        "/etc/iwd/main.conf",
+        "/etc/systemd/network/20-wired.network",
+        "/etc/systemd/network/25-wireless.network",
+        "/etc/systemd/zram-generator.conf",
+        "/etc/sudoers.d/wheel",
+        "/etc/os-release",
+        "/usr/local/bin/net-setup",
+    ];
+    for path in files_to_copy {
+        let _ = tx.send(InstallEvent::Log(format!("  copy {path} -> /mnt{path}")));
+        if !dry && Path::new(path).exists() {
+            let dst = format!("/mnt{path}");
+            if let Some(parent) = Path::new(&dst).parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::copy(path, &dst).with_context(|| format!("Failed copying {path}"))?;
+        }
+    }
+    if !dry && Path::new("/mnt/usr/local/bin/net-setup").exists() {
+        run_logged(tx, dry, "chmod", &["755", "/mnt/usr/local/bin/net-setup"])?;
+    }
+    if !dry && Path::new("/mnt/etc/sudoers.d/wheel").exists() {
+        run_logged(tx, dry, "chmod", &["440", "/mnt/etc/sudoers.d/wheel"])?;
+    }
+
+    // Copy /etc/skel recursively
+    run_logged(tx, dry, "cp", &["-a", "/etc/skel/.", "/mnt/etc/skel/"])?;
+
+    // Adjust Hyprland env.conf for AMD/Intel (strip NVIDIA-only env vars)
+    if !cfg.gpu.is_nvidia() {
+        let amd_intel_env = "\
+# Wayland Environment Variables (AMD / Intel Open Source)
+env = XDG_SESSION_TYPE,wayland
+env = XDG_CURRENT_DESKTOP,Hyprland
+env = XDG_SESSION_DESKTOP,Hyprland
+env = QT_QPA_PLATFORM,wayland;xcb
+env = QT_WAYLAND_DISABLE_WINDOWDECORATION,1
+env = MOZ_ENABLE_WAYLAND,1
+env = ELECTRON_OZONE_PLATFORM_HINT,auto
+env = XCURSOR_SIZE,24
+";
+        write_target_file(dry, tx, "/etc/skel/.config/hypr/env.conf", amd_intel_env)?;
+    }
+
+    // Set Hyprland keyboard layout to match user's selected keymap
+    if !dry {
+        let hypr_path = "/mnt/etc/skel/.config/hypr/hyprland.conf";
+        if Path::new(hypr_path).exists() {
+            let content = fs::read_to_string(hypr_path)?;
+            let updated = content.replace(
+                "kb_layout = us",
+                &format!("kb_layout = {}", cfg.keymap),
+            );
+            fs::write(hypr_path, updated)?;
+        }
+    }
+
+    // systemd-boot automatic update pacman hook
+    let boot_hook = "\
+[Trigger]
+Type = Package
+Operation = Upgrade
+Target = systemd
+
+[Action]
+Description = Updating systemd-boot EFI binaries...
+When = PostTransaction
+Exec = /usr/bin/bootctl update
+";
+    write_target_file(dry, tx, "/etc/pacman.d/hooks/95-systemd-boot.hook", boot_hook)?;
+
+    Ok(())
+}
+
+fn configure_system_identity_and_initramfs(
+    cfg: &InstallConfig,
+    root_part: &str,
+    tx: &Sender<InstallEvent>,
+) -> Result<()> {
+    let dry = cfg.dry_run;
+    let zone_target = format!("/usr/share/zoneinfo/{}", cfg.timezone);
+
+    run_logged(
+        tx,
+        dry,
+        "arch-chroot",
+        &["/mnt", "ln", "-sf", &zone_target, "/etc/localtime"],
+    )?;
+    run_logged(tx, dry, "arch-chroot", &["/mnt", "hwclock", "--systohc"])?;
+
+    // Locale generation
+    let locale_base = cfg.locale.split_whitespace().next().unwrap_or(&cfg.locale);
+    if !dry {
+        let gen_path = "/mnt/etc/locale.gen";
+        let current = fs::read_to_string(gen_path).unwrap_or_default();
+        let needle = format!("#{locale_base} UTF-8");
+        let replacement = format!("{locale_base} UTF-8");
+        let mut next = if current.contains(&needle) {
+            current.replace(&needle, &replacement)
+        } else {
+            current
+        };
+        if !next.contains(&replacement) {
+            next.push_str(&format!("\n{replacement}\n"));
+        }
+        fs::write(gen_path, next)?;
+    }
+    run_logged(tx, dry, "arch-chroot", &["/mnt", "locale-gen"])?;
+    write_target_file(dry, tx, "/etc/locale.conf", &format!("LANG={locale_base}\n"))?;
+    write_target_file(
+        dry,
+        tx,
+        "/etc/vconsole.conf",
+        &format!("KEYMAP={}\n", cfg.keymap),
+    )?;
+
+    // Hostname & hosts
+    write_target_file(dry, tx, "/etc/hostname", &format!("{}\n", cfg.hostname))?;
+    let hosts = format!(
+        "127.0.0.1   localhost\n::1         localhost\n127.0.1.1   {0}.localdomain {0}\n",
+        cfg.hostname
+    );
+    write_target_file(dry, tx, "/etc/hosts", &hosts)?;
+
+    // NVIDIA modprobe & mkinitcpio early module loading
+    let modules = if cfg.gpu.is_nvidia() {
+        write_target_file(
+            dry,
+            tx,
+            "/etc/modprobe.d/nvidia.conf",
+            "options nvidia_drm modeset=1 fbdev=1\n",
+        )?;
+        "MODULES=(nvidia nvidia_modeset nvidia_uvm nvidia_drm)"
+    } else {
+        "MODULES=()"
+    };
+
+    let mkinitcpio_conf = format!(
+        "\
+# Generated by {distro} installer
+{modules}
+BINARIES=()
+FILES=()
+HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block filesystems fsck)
+COMPRESSION=\"zstd\"
+",
+        distro = distro_name()
+    );
+    write_target_file(dry, tx, "/etc/mkinitcpio.conf", &mkinitcpio_conf)?;
+
+    // If Secure Boot (sbctl) is enabled, configure UKI so kernel + microcode + initramfs + cmdline
+    // are signed together as a single PE binary in /boot/EFI/Linux/.
+    if cfg.enable_secure_boot {
+        let root_uuid = run_capture(
+            dry,
+            "blkid",
+            &["-s", "UUID", "-o", "value", root_part],
+            "00000000-0000-0000-0000-000000000000",
+        )?;
+        let cmdline = build_kernel_cmdline(cfg, &root_uuid);
+        write_target_file(dry, tx, "/etc/kernel/cmdline", &format!("{cmdline}\n"))?;
+
+        let kpkg = cfg.kernel.pkg_name();
+        let uki_path = format!("/boot/EFI/Linux/{}-{kpkg}.efi", distro_id());
+        let preset = format!(
+            "\
+ALL_config=\"/etc/mkinitcpio.conf\"
+ALL_kver=\"/boot/vmlinuz-{kpkg}\"
+
+PRESETS=('default')
+
+default_image=\"/boot/initramfs-{kpkg}.img\"
+default_uki=\"{uki_path}\"
+default_options=\"--splash /usr/share/systemd/bootctl/splash-arch.bmp\"
+"
+        );
+        // Note: omit splash if file doesn't exist to avoid mkinitcpio error
+        let preset_clean = preset.replace(
+            "default_options=\"--splash /usr/share/systemd/bootctl/splash-arch.bmp\"\n",
+            "",
+        );
+        if !dry {
+            fs::create_dir_all("/mnt/boot/EFI/Linux")?;
+        }
+        write_target_file(
+            dry,
+            tx,
+            &format!("/etc/mkinitcpio.d/{kpkg}.preset"),
+            &preset_clean,
+        )?;
+    }
+
+    run_logged(tx, dry, "arch-chroot", &["/mnt", "mkinitcpio", "-P"])?;
+    Ok(())
+}
+
+fn configure_user_and_services(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -> Result<()> {
+    let dry = cfg.dry_run;
+
+    run_logged(
+        tx,
+        dry,
+        "arch-chroot",
+        &[
+            "/mnt",
+            "useradd",
+            "-m",
+            "-G",
+            "wheel,video,audio,input",
+            "-s",
+            "/bin/bash",
+            &cfg.username,
+        ],
+    )?;
+
+    // Set user and root password cleanly via chpasswd stdin
+    let pass_payload = format!("{0}:{1}\nroot:{1}\n", cfg.username, cfg.password);
+    run_logged_with_stdin(
+        tx,
+        dry,
+        "arch-chroot",
+        &["/mnt", "chpasswd"],
+        &pass_payload,
+        &format!("arch-chroot /mnt chpasswd (user '{}' + root)", cfg.username),
+    )?;
+
+    // Enable systemd-resolved stub symlink & minimal services
+    run_logged(
+        tx,
+        dry,
+        "arch-chroot",
+        &[
+            "/mnt",
+            "ln",
+            "-sf",
+            "/run/systemd/resolve/stub-resolv.conf",
+            "/etc/resolv.conf",
+        ],
+    )?;
+    run_logged(
+        tx,
+        dry,
+        "arch-chroot",
+        &[
+            "/mnt",
+            "systemctl",
+            "enable",
+            "iwd.service",
+            "systemd-networkd.service",
+            "systemd-resolved.service",
+            "systemd-timesyncd.service",
+            "bluetooth.service",
+        ],
+    )?;
+
+    Ok(())
+}
+
+fn build_kernel_cmdline(cfg: &InstallConfig, root_uuid: &str) -> String {
+    let mut parts = vec![
+        format!("root=UUID={root_uuid}"),
+        "rw".to_string(),
+        "quiet".to_string(),
+        "loglevel=3".to_string(),
+        "systemd.show_status=auto".to_string(),
+        "rd.udev.log_level=3".to_string(),
+    ];
+    if cfg.gpu.is_nvidia() {
+        parts.push("nvidia_drm.modeset=1".to_string());
+        parts.push("nvidia_drm.fbdev=1".to_string());
+    }
+    parts.join(" ")
+}
+
+fn configure_systemd_boot(
+    cfg: &InstallConfig,
+    root_part: &str,
+    tx: &Sender<InstallEvent>,
+) -> Result<()> {
+    let dry = cfg.dry_run;
+    run_logged(tx, dry, "arch-chroot", &["/mnt", "bootctl", "install"])?;
+
+    let kpkg = cfg.kernel.pkg_name();
+    let id = distro_id();
+    let name = distro_name();
+
+    let default_entry = if cfg.enable_secure_boot {
+        format!("{id}-{kpkg}.efi")
+    } else {
+        format!("{id}.conf")
+    };
+
+    let loader_conf = format!(
+        "\
+default  {default_entry}
+timeout  2
+console-mode max
+editor   no
+"
+    );
+    write_target_file(dry, tx, "/boot/loader/loader.conf", &loader_conf)?;
+
+    if !cfg.enable_secure_boot {
+        let root_uuid = run_capture(
+            dry,
+            "blkid",
+            &["-s", "UUID", "-o", "value", root_part],
+            "00000000-0000-0000-0000-000000000000",
+        )?;
+        let cmdline = build_kernel_cmdline(cfg, &root_uuid);
+        let entry = format!(
+            "\
+title   {name} ({kpkg})
+linux   /vmlinuz-{kpkg}
+initrd  /intel-ucode.img
+initrd  /amd-ucode.img
+initrd  /initramfs-{kpkg}.img
+options {cmdline}
+"
+        );
+        write_target_file(
+            dry,
+            tx,
+            &format!("/boot/loader/entries/{id}.conf"),
+            &entry,
+        )?;
+    }
+
+    Ok(())
+}
+
+fn configure_secure_boot(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -> Result<()> {
+    let dry = cfg.dry_run;
+    let kpkg = cfg.kernel.pkg_name();
+    let id = distro_id();
+
+    if cfg.kernel == KernelChoice::LinuxCachyos {
+        // CachyOS keyring/mirrorlist already handled; sbctl creates keys & enrolls
+    }
+
+    run_logged(tx, dry, "arch-chroot", &["/mnt", "sbctl", "create-keys"])?;
+    if let Err(err) = run_logged(
+        tx,
+        dry,
+        "arch-chroot",
+        &["/mnt", "sbctl", "enroll-keys", "-m"],
+    ) {
+        let _ = tx.send(InstallEvent::Log(format!(
+            "  [WARN] sbctl enroll-keys -m did not complete ({err}). Ensure UEFI Setup Mode is enabled in BIOS and run 'sudo sbctl enroll-keys -m' after reboot."
+        )));
+    }
+
+    let uki_rel = format!("/boot/EFI/Linux/{id}-{kpkg}.efi");
+    let sign_targets = [
+        "/boot/EFI/BOOT/BOOTX64.EFI",
+        "/boot/EFI/systemd/systemd-bootx64.efi",
+        &uki_rel,
+    ];
+    for target in sign_targets {
+        run_logged(
+            tx,
+            dry,
+            "arch-chroot",
+            &["/mnt", "sbctl", "sign", "-s", target],
+        )?;
+    }
+
+    // Ensure pacman hook re-signs all tracked EFI binaries / UKIs on kernel or systemd updates
+    let sbctl_hook = "\
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+Target = usr/lib/modules/*/vmlinuz
+Target = usr/lib/systemd/boot/efi/systemd-boot*.efi
+Target = usr/lib/initcpio/*
+
+[Action]
+Description = Signing EFI binaries & UKIs with sbctl...
+When = PostTransaction
+Exec = /usr/bin/sbctl sign-all
+";
+    write_target_file(dry, tx, "/etc/pacman.d/hooks/99-sbctl-sign.hook", sbctl_hook)?;
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_zero_bloat_package_list() {
+        let cfg = InstallConfig::default();
+        let pkgs = build_package_list(&cfg);
+        assert!(pkgs.contains(&"linux-zen"));
+        assert!(pkgs.contains(&"nvidia-open-dkms"));
+        assert!(pkgs.contains(&"hyprland"));
+        assert!(pkgs.contains(&"kitty"));
+        assert!(pkgs.contains(&"mousepad"));
+        assert!(pkgs.contains(&"sbctl"));
+        // Verify zero bloat exclusions
+        for forbidden in ["gcc", "clang", "vim", "neovim", "git", "steam", "libreoffice", "networkmanager"] {
+            assert!(!pkgs.contains(&forbidden), "Found forbidden bloat package: {forbidden}");
+        }
+    }
+}

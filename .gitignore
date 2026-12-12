@@ -1,0 +1,10 @@
+# Rust build artifacts
+installer/target/
+
+# Build outputs
+work/
+out/
+
+# Local test artifacts
+aether-disk.qcow2
+OVMF_VARS.fd

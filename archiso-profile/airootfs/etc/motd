@@ -1,0 +1,7 @@
+Welcome to __DISTRO_NAME__ Live Environment.
+
+  Commands:
+    __INSTALLER_BIN__        Launch the TUI System Installer
+    net-setup             Connect to Wi-Fi via iwctl helper
+    aether-live-session   Start a temporary Hyprland Wayland session
+
