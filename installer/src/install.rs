@@ -263,6 +263,7 @@ pub fn build_package_list(cfg: &InstallConfig) -> Vec<&'static str> {
         "zram-generator",
         "less",
         "which",
+        "brightnessctl",
         // Minimal Networking
         "iwd",
         "systemd-resolvconf",
@@ -592,7 +593,55 @@ fn configure_user_and_services(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -
         ],
     )?;
 
+    // Optional curated desktop config pack shipped inside the ISO
+    if cfg.curated_configs {
+        install_curated_configs(cfg, tx)?;
+    }
+
     Ok(())
+}
+
+fn copy_dir_all(src: &Path, dst: &Path, dry: bool, tx: &Sender<InstallEvent>) -> Result<()> {
+    if dry {
+        let _ = tx.send(InstallEvent::Log(format!(
+            "  [dry-run] would copy {} -> {}",
+            src.display(),
+            dst.display()
+        )));
+        return Ok(());
+    }
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        let to = dst.join(entry.file_name());
+        if ty.is_dir() {
+            copy_dir_all(&entry.path(), &to, dry, tx)?;
+        } else if ty.is_symlink() {
+            let target = fs::read_link(entry.path())?;
+            let _ = fs::remove_file(&to);
+            std::os::unix::fs::symlink(target, &to)?;
+        } else {
+            fs::copy(entry.path(), &to)?;
+        }
+    }
+    Ok(())
+}
+
+fn install_curated_configs(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -> Result<()> {
+    let src = Path::new("/usr/share/aetheros/configs");
+    let dst = Path::new("/mnt").join("home").join(&cfg.username);
+    if !src.exists() {
+        let _ = tx.send(InstallEvent::Log(
+            "  [WARN] curated config pack not found in ISO, skipping".to_string(),
+        ));
+        return Ok(());
+    }
+    let _ = tx.send(InstallEvent::Log(format!(
+        "  install curated desktop configs -> {}",
+        dst.display()
+    )));
+    copy_dir_all(src, &dst, cfg.dry_run, tx)
 }
 
 fn build_kernel_cmdline(cfg: &InstallConfig, root_uuid: &str) -> String {

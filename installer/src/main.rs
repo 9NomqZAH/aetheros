@@ -285,9 +285,23 @@ fn handle_key(
             }
             KeyCode::Enter => {
                 state.sync_selections_to_cfg();
-                state.step = WizardStep::SecureBoot;
+                state.step = WizardStep::Desktop;
             }
             KeyCode::Esc => state.step = WizardStep::Kernel,
+            _ => {}
+        },
+        WizardStep::Desktop => match code {
+            KeyCode::Up => state.desktop_idx = state.desktop_idx.saturating_sub(1),
+            KeyCode::Down => {
+                if state.desktop_idx < 1 {
+                    state.desktop_idx += 1;
+                }
+            }
+            KeyCode::Enter => {
+                state.sync_selections_to_cfg();
+                state.step = WizardStep::SecureBoot;
+            }
+            KeyCode::Esc => state.step = WizardStep::Gpu,
             _ => {}
         },
         WizardStep::SecureBoot => match code {
@@ -301,7 +315,7 @@ fn handle_key(
                 state.sync_selections_to_cfg();
                 state.step = WizardStep::LocaleTime;
             }
-            KeyCode::Esc => state.step = WizardStep::Gpu,
+            KeyCode::Esc => state.step = WizardStep::Desktop,
             _ => {}
         },
         WizardStep::LocaleTime => match code {

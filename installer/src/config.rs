@@ -153,6 +153,7 @@ pub struct InstallConfig {
     pub hostname: String,
     pub username: String,
     pub password: String,
+    pub curated_configs: bool,
 }
 
 impl Default for InstallConfig {
@@ -173,6 +174,7 @@ impl Default for InstallConfig {
             hostname: default_hostname().to_string(),
             username: "aether".to_string(),
             password: String::new(),
+            curated_configs: true,
         }
     }
 }

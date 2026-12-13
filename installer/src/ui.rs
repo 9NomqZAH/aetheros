@@ -28,6 +28,7 @@ pub enum WizardStep {
     ManualPartitions,
     Kernel,
     Gpu,
+    Desktop,
     SecureBoot,
     LocaleTime,
     Account,
@@ -43,11 +44,12 @@ impl WizardStep {
             Self::Disk | Self::ManualPartitions => 1,
             Self::Kernel => 2,
             Self::Gpu => 3,
-            Self::SecureBoot => 4,
-            Self::LocaleTime => 5,
-            Self::Account => 6,
-            Self::Summary => 7,
-            Self::Installing | Self::Done => 8,
+            Self::Desktop => 4,
+            Self::SecureBoot => 5,
+            Self::LocaleTime => 6,
+            Self::Account => 7,
+            Self::Summary => 8,
+            Self::Installing | Self::Done => 9,
         }
     }
 }
@@ -57,11 +59,12 @@ pub const STEP_LABELS: &[&str] = &[
     "2. Storage",
     "3. Kernel",
     "4. GPU Stack",
-    "5. Secure Boot",
-    "6. Locale & Time",
-    "7. Account",
-    "8. Review",
-    "9. Install",
+    "5. Desktop",
+    "6. Secure Boot",
+    "7. Locale & Time",
+    "8. Account",
+    "9. Review",
+    "10. Install",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,6 +102,7 @@ pub struct AppState {
     pub manual_root_idx: usize,
     pub kernel_idx: usize,
     pub gpu_idx: usize,
+    pub desktop_idx: usize,
     pub sb_idx: usize,
     pub locale_field: LocaleField,
     pub keymap_idx: usize,
@@ -132,6 +136,7 @@ impl AppState {
             manual_root_idx: 1,
             kernel_idx: 0,
             gpu_idx: 0,
+            desktop_idx: 0,
             sb_idx: 0,
             locale_field: LocaleField::Keymap,
             keymap_idx: 0,
@@ -168,6 +173,7 @@ impl AppState {
             _ => GpuProfile::AmdIntel,
         };
         self.cfg.enable_secure_boot = self.sb_idx == 0;
+        self.cfg.curated_configs = self.desktop_idx == 0;
         self.cfg.keymap = PRESET_KEYMAPS[self.keymap_idx].to_string();
         self.cfg.locale = PRESET_LOCALES[self.locale_idx].to_string();
         self.cfg.timezone = PRESET_TIMEZONES[self.timezone_idx].to_string();
@@ -283,7 +289,10 @@ fn render_footer(f: &mut Frame, area: Rect, state: &AppState) {
         WizardStep::Welcome => "Enter: Start  |  n: Wi-Fi Setup (net-setup)  |  r: Refresh Checks  |  q: Exit",
         WizardStep::Disk => "Up/Down: Select  |  Tab: Toggle Disk/Mode  |  Enter: Next  |  Esc: Back",
         WizardStep::ManualPartitions => "Up/Down: Change Field  |  Left/Right: Select Partition  |  c: Run cfdisk  |  Enter: Next  |  Esc: Back",
-        WizardStep::Kernel | WizardStep::Gpu | WizardStep::SecureBoot => {
+        WizardStep::Kernel
+        | WizardStep::Gpu
+        | WizardStep::Desktop
+        | WizardStep::SecureBoot => {
             "Up/Down: Choose Option  |  Enter: Next  |  Esc: Back"
         }
         WizardStep::LocaleTime => "Up/Down: Field  |  Left/Right: Cycle Value  |  Enter: Next  |  Esc: Back",
@@ -376,6 +385,7 @@ fn render_main(f: &mut Frame, area: Rect, state: &AppState) {
             ],
             state.gpu_idx,
         ),
+        WizardStep::Desktop => render_desktop(f, area, state),
         WizardStep::SecureBoot => render_secure_boot(f, area, state),
         WizardStep::LocaleTime => render_locale_time(f, area, state),
         WizardStep::Account => render_account(f, area, state),
@@ -607,6 +617,26 @@ fn render_radio_step(
     f.render_widget(para, area);
 }
 
+fn render_desktop(f: &mut Frame, area: Rect, state: &AppState) {
+    render_radio_step(
+        f,
+        area,
+        "Desktop Configuration",
+        "Choose how the graphical environment is configured for the installed system.",
+        &[
+            (
+                "AetherOS Curated Configs (Recommended)",
+                "Installs the polished ISO config pack: tuned Hyprland, dark GTK3/GTK4 theme, Waybar, mako, kitty & fuzzel.",
+            ),
+            (
+                "Stock Defaults",
+                "Keeps the minimal /etc/skel defaults shipped with the installer.",
+            ),
+        ],
+        state.desktop_idx,
+    );
+}
+
 fn render_secure_boot(f: &mut Frame, area: Rect, state: &AppState) {
     let setup_note = match state.preflight.sbctl_setup_mode {
         Some(true) => "UEFI Setup Mode is ENABLED. Keys will be enrolled and UKI/systemd-boot signed automatically.",
@@ -749,6 +779,14 @@ fn render_summary(f: &mut Frame, area: Rect, state: &AppState) {
         kv("Timezone:", &cfg.timezone),
         kv("Hostname:", &cfg.hostname),
         kv("User:", &user_summary),
+        kv(
+            "Desktop Configs:",
+            if cfg.curated_configs {
+                "AetherOS curated pack"
+            } else {
+                "Stock defaults"
+            },
+        ),
         kv("Desktop & Apps:", "Hyprland, Waybar, Fuzzel, Mako, Kitty, Mousepad, Yazi"),
         kv("Networking:", "iwd + systemd-networkd + systemd-resolved"),
         Line::from(""),
