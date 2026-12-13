@@ -154,6 +154,10 @@ ln -sf /usr/lib/systemd/system/systemd-networkd.service "${STAGED_PROFILE}/airoo
 ln -sf /usr/lib/systemd/system/systemd-networkd-wait-online.service "${STAGED_PROFILE}/airootfs/etc/systemd/system/network-online.target.wants/systemd-networkd-wait-online.service"
 ln -sf /usr/lib/systemd/system/systemd-resolved.service "${STAGED_PROFILE}/airootfs/etc/systemd/system/multi-user.target.wants/systemd-resolved.service"
 ln -sf /usr/lib/systemd/system/systemd-timesyncd.service "${STAGED_PROFILE}/airootfs/etc/systemd/system/multi-user.target.wants/systemd-timesyncd.service"
+
+# Mask systemd-firstboot in the live environment: it would otherwise prompt for
+# timezone/locale on the console before the TUI installer autostarts.
+ln -sf /dev/null "${STAGED_PROFILE}/airootfs/etc/systemd/system/systemd-firstboot.service"
 ln -sf /usr/lib/systemd/system/bluetooth.service "${STAGED_PROFILE}/airootfs/etc/systemd/system/multi-user.target.wants/bluetooth.service"
 ln -sf /usr/lib/systemd/system/systemd-networkd.socket "${STAGED_PROFILE}/airootfs/etc/systemd/system/sockets.target.wants/systemd-networkd.socket"
 ln -sf /run/systemd/resolve/stub-resolv.conf "${STAGED_PROFILE}/airootfs/etc/resolv.conf"
