@@ -314,6 +314,14 @@ fn copy_system_configs(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -> Result
             fs::copy("/etc/pacman.conf", "/mnt/etc/pacman.conf")
                 .context("Failed copying /etc/pacman.conf to /mnt")?;
         }
+        if Path::new("/etc/pacman.d/mirrorlist").exists() {
+            fs::create_dir_all("/mnt/etc/pacman.d")?;
+            fs::copy(
+                "/etc/pacman.d/mirrorlist",
+                "/mnt/etc/pacman.d/mirrorlist",
+            )
+            .context("Failed copying /etc/pacman.d/mirrorlist to /mnt")?;
+        }
         if cfg.kernel == KernelChoice::LinuxCachyos
             && Path::new("/etc/pacman.d/cachyos-mirrorlist").exists()
         {
