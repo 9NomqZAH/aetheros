@@ -565,22 +565,17 @@ fn configure_user_and_services(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -
         &format!("arch-chroot /mnt chpasswd (user '{}' + root)", cfg.username),
     )?;
 
-    // Enable systemd-resolved stub symlink & minimal services
-    // (rm first: pacman's /etc/resolv.conf may already point at the stub, and
-    // `ln -sf` fails with "are the same file" in that case)
-    run_logged(tx, dry, "arch-chroot", &["/mnt", "rm", "-f", "/etc/resolv.conf"])?;
-    run_logged(
-        tx,
-        dry,
-        "arch-chroot",
-        &[
-            "/mnt",
-            "ln",
-            "-s",
+    // Enable systemd-resolved stub symlink & minimal services.
+    // NOTE: must be done on /mnt directly — arch-chroot bind-mounts the live
+    // ISO's /etc/resolv.conf into the target, making it impossible to replace
+    // from inside the chroot (rm fails EBUSY, ln fails EEXIST/same-file).
+    if !dry {
+        let _ = fs::remove_file("/mnt/etc/resolv.conf");
+        let _ = std::os::unix::fs::symlink(
             "/run/systemd/resolve/stub-resolv.conf",
-            "/etc/resolv.conf",
-        ],
-    )?;
+            "/mnt/etc/resolv.conf",
+        );
+    }
     run_logged(
         tx,
         dry,
