@@ -420,11 +420,12 @@ fn configure_system_identity_and_initramfs(
     let dry = cfg.dry_run;
     let zone_target = format!("/usr/share/zoneinfo/{}", cfg.timezone);
 
+    run_logged(tx, dry, "arch-chroot", &["/mnt", "rm", "-f", "/etc/localtime"])?;
     run_logged(
         tx,
         dry,
         "arch-chroot",
-        &["/mnt", "ln", "-sf", &zone_target, "/etc/localtime"],
+        &["/mnt", "ln", "-s", &zone_target, "/etc/localtime"],
     )?;
     run_logged(tx, dry, "arch-chroot", &["/mnt", "hwclock", "--systohc"])?;
 
@@ -565,6 +566,9 @@ fn configure_user_and_services(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -
     )?;
 
     // Enable systemd-resolved stub symlink & minimal services
+    // (rm first: pacman's /etc/resolv.conf may already point at the stub, and
+    // `ln -sf` fails with "are the same file" in that case)
+    run_logged(tx, dry, "arch-chroot", &["/mnt", "rm", "-f", "/etc/resolv.conf"])?;
     run_logged(
         tx,
         dry,
@@ -572,7 +576,7 @@ fn configure_user_and_services(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -
         &[
             "/mnt",
             "ln",
-            "-sf",
+            "-s",
             "/run/systemd/resolve/stub-resolv.conf",
             "/etc/resolv.conf",
         ],
