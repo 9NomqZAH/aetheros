@@ -75,7 +75,10 @@ fn run_pipeline(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -> Result<()> {
     // 4. Pacstrap zero-bloat base + drivers + Hyprland + minimal apps
     stage(tx, 30, "Installing zero-bloat base system via pacstrap");
     let packages = build_package_list(cfg);
-    let mut pacstrap_args: Vec<&str> = vec!["-K", "/mnt"];
+    // NOTE: no -K here — an empty target keyring cannot verify package
+    // signatures (chicken-and-egg with archlinux-keyring). pacstrap copies the
+    // live ISO's populated keyring, which is required for signature checks.
+    let mut pacstrap_args: Vec<&str> = vec!["/mnt"];
     for pkg in &packages {
         pacstrap_args.push(pkg);
     }

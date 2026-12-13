@@ -155,6 +155,9 @@ ln -sf /usr/lib/systemd/system/systemd-networkd-wait-online.service "${STAGED_PR
 ln -sf /usr/lib/systemd/system/systemd-resolved.service "${STAGED_PROFILE}/airootfs/etc/systemd/system/multi-user.target.wants/systemd-resolved.service"
 ln -sf /usr/lib/systemd/system/systemd-timesyncd.service "${STAGED_PROFILE}/airootfs/etc/systemd/system/multi-user.target.wants/systemd-timesyncd.service"
 
+# Populate the pacman keyring at boot (squashfs is read-only, so gnupg lives on tmpfs)
+ln -sf ../pacman-init.service "${STAGED_PROFILE}/airootfs/etc/systemd/system/multi-user.target.wants/pacman-init.service"
+
 # Mask systemd-firstboot in the live environment: it would otherwise prompt for
 # timezone/locale on the console before the TUI installer autostarts.
 ln -sf /dev/null "${STAGED_PROFILE}/airootfs/etc/systemd/system/systemd-firstboot.service"
