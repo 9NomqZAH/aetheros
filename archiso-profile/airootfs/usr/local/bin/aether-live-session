@@ -11,4 +11,4 @@ if [[ ! -d "${HOME}/.config/hypr" && -d /etc/skel/.config ]]; then
     cp -rn /etc/skel/.config/. "${HOME}/.config/"
 fi
 
-exec Hyprland
+exec Hyprland --i-am-really-stupid
