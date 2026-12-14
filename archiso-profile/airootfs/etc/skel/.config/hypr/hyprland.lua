@@ -2,8 +2,21 @@
 -- Hyprland Configuration - Clean, Zero-Bloat Dark Wayland Setup (Lua)
 -- ==============================================================================
 
--- GPU-specific environment (NVIDIA defaults; aether-install rewrites for AMD/Intel)
-pcall(require, "aether_env")
+-- GPU environment (NVIDIA defaults; aether-install rewrites this block for AMD/Intel)
+-- AETHER_GPU_ENV_BEGIN
+hl.env("XDG_SESSION_TYPE", "wayland")
+hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
+hl.env("XDG_SESSION_DESKTOP", "Hyprland")
+hl.env("QT_QPA_PLATFORM", "wayland;xcb")
+hl.env("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")
+hl.env("MOZ_ENABLE_WAYLAND", "1")
+hl.env("ELECTRON_OZONE_PLATFORM_HINT", "auto")
+hl.env("XCURSOR_SIZE", "24")
+hl.env("LIBVA_DRIVER_NAME", "nvidia")
+hl.env("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
+hl.env("GBM_BACKEND", "nvidia-drm")
+hl.env("NVD_BACKEND", "direct")
+-- AETHER_GPU_ENV_END
 
 -- VirtualBox/VMware (vmwgfx) cannot import dmabuf buffers: force software GL
 -- for clients or every GPU app dies on wl_surface.attach.

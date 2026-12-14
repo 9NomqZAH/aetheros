@@ -11,7 +11,6 @@ use crate::system::{run_capture, run_logged, run_logged_with_stdin, InstallEvent
 const CACHYOS_KEY_ID: &str = "F3B607488DB35A47";
 
 const AMD_INTEL_HYPR_ENV: &str = "\
--- Wayland Environment Variables (AMD / Intel Open Source)
 hl.env(\"XDG_SESSION_TYPE\", \"wayland\")
 hl.env(\"XDG_CURRENT_DESKTOP\", \"Hyprland\")
 hl.env(\"XDG_SESSION_DESKTOP\", \"Hyprland\")
@@ -21,6 +20,32 @@ hl.env(\"MOZ_ENABLE_WAYLAND\", \"1\")
 hl.env(\"ELECTRON_OZONE_PLATFORM_HINT\", \"auto\")
 hl.env(\"XCURSOR_SIZE\", \"24\")
 ";
+
+// Replaces the content between the AETHER_GPU_ENV_BEGIN/END markers in a
+// hyprland.lua file (paths are relative to /mnt).
+fn rewrite_gpu_env_block(rel_hypr_path: &str, env_block: &str, dry: bool, tx: &Sender<InstallEvent>) -> Result<()> {
+    let full_path = format!("/mnt{rel_hypr_path}");
+    let _ = tx.send(InstallEvent::Log(format!("  rewrite GPU env block in {full_path}")));
+    if dry {
+        return Ok(());
+    }
+    let content = fs::read_to_string(&full_path)
+        .with_context(|| format!("Failed reading {full_path}"))?;
+    let begin = content
+        .find("AETHER_GPU_ENV_BEGIN")
+        .with_context(|| format!("GPU env BEGIN marker not found in {full_path}"))?;
+    let begin_line_end = content[begin..]
+        .find('\n')
+        .map(|i| begin + i + 1)
+        .unwrap_or(content.len());
+    let end = content
+        .find("AETHER_GPU_ENV_END")
+        .with_context(|| format!("GPU env END marker not found in {full_path}"))?;
+    let updated = format!("{}{}{}", &content[..begin_line_end], env_block, &content[end..]);
+    fs::write(&full_path, updated)
+        .with_context(|| format!("Failed writing {full_path}"))?;
+    Ok(())
+}
 
 fn stage(tx: &Sender<InstallEvent>, percent: u16, title: &str) {
     let _ = tx.send(InstallEvent::Stage {
@@ -379,9 +404,14 @@ fn copy_system_configs(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -> Result
     // Copy /etc/skel recursively
     run_logged(tx, dry, "cp", &["-a", "/etc/skel/.", "/mnt/etc/skel/"])?;
 
-    // Adjust Hyprland env.conf for AMD/Intel (strip NVIDIA-only env vars)
+    // Strip NVIDIA-only env vars for AMD/Intel GPUs (shipped config uses NVIDIA defaults)
     if !cfg.gpu.is_nvidia() {
-        write_target_file(dry, tx, "/etc/skel/.config/hypr/aether_env.lua", AMD_INTEL_HYPR_ENV)?;
+        rewrite_gpu_env_block(
+            "/etc/skel/.config/hypr/hyprland.lua",
+            AMD_INTEL_HYPR_ENV,
+            dry,
+            tx,
+        )?;
     }
 
     // Set Hyprland keyboard layout to match user's selected keymap
@@ -646,8 +676,8 @@ fn install_curated_configs(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -> Re
 
     // Strip NVIDIA-only env vars for AMD/Intel GPUs (pack ships NVIDIA defaults)
     if !cfg.gpu.is_nvidia() {
-        let env_rel = format!("/home/{}/.config/hypr/aether_env.lua", cfg.username);
-        write_target_file(cfg.dry_run, tx, &env_rel, AMD_INTEL_HYPR_ENV)?;
+        let hypr_rel = format!("/home/{}/.config/hypr/hyprland.lua", cfg.username);
+        rewrite_gpu_env_block(&hypr_rel, AMD_INTEL_HYPR_ENV, cfg.dry_run, tx)?;
     }
 
     // Apply the user's selected keyboard layout to the curated Hyprland config
