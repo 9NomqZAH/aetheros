@@ -10,6 +10,18 @@ use crate::system::{run_capture, run_logged, run_logged_with_stdin, InstallEvent
 
 const CACHYOS_KEY_ID: &str = "F3B607488DB35A47";
 
+const AMD_INTEL_HYPR_ENV: &str = "\
+-- Wayland Environment Variables (AMD / Intel Open Source)
+hl.env(\"XDG_SESSION_TYPE\", \"wayland\")
+hl.env(\"XDG_CURRENT_DESKTOP\", \"Hyprland\")
+hl.env(\"XDG_SESSION_DESKTOP\", \"Hyprland\")
+hl.env(\"QT_QPA_PLATFORM\", \"wayland;xcb\")
+hl.env(\"QT_WAYLAND_DISABLE_WINDOWDECORATION\", \"1\")
+hl.env(\"MOZ_ENABLE_WAYLAND\", \"1\")
+hl.env(\"ELECTRON_OZONE_PLATFORM_HINT\", \"auto\")
+hl.env(\"XCURSOR_SIZE\", \"24\")
+";
+
 fn stage(tx: &Sender<InstallEvent>, percent: u16, title: &str) {
     let _ = tx.send(InstallEvent::Stage {
         title: title.to_string(),
@@ -369,28 +381,17 @@ fn copy_system_configs(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -> Result
 
     // Adjust Hyprland env.conf for AMD/Intel (strip NVIDIA-only env vars)
     if !cfg.gpu.is_nvidia() {
-        let amd_intel_env = "\
-# Wayland Environment Variables (AMD / Intel Open Source)
-env = XDG_SESSION_TYPE,wayland
-env = XDG_CURRENT_DESKTOP,Hyprland
-env = XDG_SESSION_DESKTOP,Hyprland
-env = QT_QPA_PLATFORM,wayland;xcb
-env = QT_WAYLAND_DISABLE_WINDOWDECORATION,1
-env = MOZ_ENABLE_WAYLAND,1
-env = ELECTRON_OZONE_PLATFORM_HINT,auto
-env = XCURSOR_SIZE,24
-";
-        write_target_file(dry, tx, "/etc/skel/.config/hypr/env.conf", amd_intel_env)?;
+        write_target_file(dry, tx, "/etc/skel/.config/hypr/aether_env.lua", AMD_INTEL_HYPR_ENV)?;
     }
 
     // Set Hyprland keyboard layout to match user's selected keymap
     if !dry {
-        let hypr_path = "/mnt/etc/skel/.config/hypr/hyprland.conf";
+        let hypr_path = "/mnt/etc/skel/.config/hypr/hyprland.lua";
         if Path::new(hypr_path).exists() {
             let content = fs::read_to_string(hypr_path)?;
             let updated = content.replace(
-                "kb_layout = us",
-                &format!("kb_layout = {}", cfg.keymap),
+                "kb_layout    = \"us\"",
+                &format!("kb_layout    = \"{}\"", cfg.keymap),
             );
             fs::write(hypr_path, updated)?;
         }
@@ -641,7 +642,28 @@ fn install_curated_configs(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -> Re
         "  install curated desktop configs -> {}",
         dst.display()
     )));
-    copy_dir_all(src, &dst, cfg.dry_run, tx)
+    copy_dir_all(src, &dst, cfg.dry_run, tx)?;
+
+    // Strip NVIDIA-only env vars for AMD/Intel GPUs (pack ships NVIDIA defaults)
+    if !cfg.gpu.is_nvidia() {
+        let env_rel = format!("/home/{}/.config/hypr/aether_env.lua", cfg.username);
+        write_target_file(cfg.dry_run, tx, &env_rel, AMD_INTEL_HYPR_ENV)?;
+    }
+
+    // Apply the user's selected keyboard layout to the curated Hyprland config
+    if !cfg.dry_run {
+        let hypr_path = format!("/mnt/home/{}/.config/hypr/hyprland.lua", cfg.username);
+        let p = Path::new(&hypr_path);
+        if p.exists() {
+            let content = fs::read_to_string(p)?;
+            let updated = content.replace(
+                "kb_layout    = \"us\"",
+                &format!("kb_layout    = \"{}\"", cfg.keymap),
+            );
+            fs::write(p, updated)?;
+        }
+    }
+    Ok(())
 }
 
 fn build_kernel_cmdline(cfg: &InstallConfig, root_uuid: &str) -> String {
