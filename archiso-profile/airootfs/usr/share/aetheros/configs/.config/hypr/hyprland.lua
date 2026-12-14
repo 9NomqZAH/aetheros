@@ -6,6 +6,23 @@
 -- GPU-specific environment (NVIDIA defaults; aether-install rewrites for AMD/Intel)
 pcall(require, "aether_env")
 
+-- VirtualBox/VMware (vmwgfx) cannot import dmabuf buffers: force software GL
+-- for clients or every GPU app dies on wl_surface.attach.
+local function aether_gpu_driver()
+    for i = 0, 7 do
+        local f = io.open("/sys/class/drm/card" .. i .. "/device/uevent")
+        if f then
+            local content = f:read("*a")
+            f:close()
+            local driver = content:match("DRIVER=(%w+)")
+            if driver then return driver end
+        end
+    end
+end
+if aether_gpu_driver() == "vmwgfx" then
+    hl.env("LIBGL_ALWAYS_SOFTWARE", "1")
+end
+
 -- Monitor (auto-detect preferred resolution & refresh rate)
 hl.monitor({
     output   = "",
