@@ -88,8 +88,7 @@ hl.animation({ leaf = "border",           enabled = true, speed = 3, bezier = "s
 
 hl.config({
     dwindle = {
-        pseudotile      = true,
-        preserve_split  = true,
+        preserve_split = true,
     },
 
     misc = {

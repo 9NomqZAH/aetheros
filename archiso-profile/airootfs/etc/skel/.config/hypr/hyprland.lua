@@ -70,7 +70,6 @@ hl.animation({ leaf = "workspaces", enabled = true, speed = 3, bezier = "snappy"
 
 hl.config({
     dwindle = {
-        pseudotile     = true,
         preserve_split = true,
     },
 
