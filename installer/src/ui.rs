@@ -626,7 +626,7 @@ fn render_desktop(f: &mut Frame, area: Rect, state: &AppState) {
         &[
             (
                 "AetherOS Curated Configs (Recommended)",
-                "Installs the polished ISO config pack: tuned Hyprland, dark GTK3/GTK4 theme, Waybar, mako, kitty & fuzzel.",
+                "Polished Hyprland rice: Rofi Wayland, awww wallpapers, Pywal dynamic GTK3/GTK4/Waybar/Hyprland/Kitty theming, nano & nwg-look.",
             ),
             (
                 "Stock Defaults",
@@ -787,7 +787,7 @@ fn render_summary(f: &mut Frame, area: Rect, state: &AppState) {
                 "Stock defaults"
             },
         ),
-        kv("Desktop & Apps:", "Hyprland, Waybar, Fuzzel, Mako, Kitty, Mousepad, Yazi"),
+        kv("Desktop & Apps:", "Hyprland, Waybar, Rofi, awww, Pywal16, Mako, Kitty, Mousepad, Nano, Yazi, nwg-look"),
         kv("Networking:", "iwd + systemd-networkd + systemd-resolved"),
         Line::from(""),
         Line::from(Span::styled(

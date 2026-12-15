@@ -1,0 +1,103 @@
+@import "~/.cache/wal/colors-rofi.rasi"
+
+* {
+    background-color: transparent;
+    text-color:       @fg;
+    margin:           0px;
+    padding:          0px;
+    spacing:          0px;
+}
+
+window {
+    location:         center;
+    width:            560px;
+    border-radius:    14px;
+    border:           2px solid;
+    border-color:     @border-col;
+    background-color: @bg;
+    padding:          16px;
+}
+
+mainbox {
+    spacing:  12px;
+    children: [ "inputbar", "listview", "mode-switcher" ];
+}
+
+inputbar {
+    background-color: @bg-alt;
+    border-radius:    10px;
+    border:           1px solid;
+    border-color:     @fg-muted;
+    padding:          10px 14px;
+    spacing:          10px;
+    children:         [ "prompt", "entry" ];
+}
+
+prompt {
+    text-color: @accent;
+    font:       "JetBrainsMono Nerd Font Bold 11";
+}
+
+entry {
+    placeholder:       "Search applications...";
+    placeholder-color: @fg-muted;
+    text-color:        @fg;
+}
+
+listview {
+    lines:        8;
+    columns:      1;
+    fixed-height: true;
+    scrollbar:    false;
+    spacing:      4px;
+}
+
+element {
+    padding:       8px 12px;
+    border-radius: 8px;
+    spacing:       10px;
+}
+
+element normal.normal,
+element alternate.normal {
+    background-color: transparent;
+    text-color:       @fg;
+}
+
+element selected.normal {
+    background-color: @bg-sel;
+    border:           1px solid;
+    border-color:     @accent;
+    text-color:       @fg;
+}
+
+element selected.urgent,
+element normal.urgent {
+    text-color: @urgent;
+}
+
+element-icon {
+    size: 22px;
+}
+
+element-text {
+    vertical-align: 0.5;
+    text-color:     inherit;
+}
+
+mode-switcher {
+    spacing: 8px;
+}
+
+button {
+    padding:          6px 10px;
+    border-radius:    8px;
+    background-color: @bg-alt;
+    text-color:       @fg-muted;
+}
+
+button selected {
+    background-color: @accent;
+    text-color:       @bg-solid;
+    font:             "JetBrainsMono Nerd Font Bold 10";
+}

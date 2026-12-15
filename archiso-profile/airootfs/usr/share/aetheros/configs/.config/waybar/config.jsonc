@@ -1,11 +1,20 @@
 {
   "layer": "top",
   "position": "top",
-  "height": 32,
-  "spacing": 8,
-  "modules-left": ["hyprland/workspaces", "hyprland/window"],
+  "height": 34,
+  "margin-top": 6,
+  "margin-left": 10,
+  "margin-right": 10,
+  "spacing": 6,
+  "modules-left": ["custom/launcher", "hyprland/workspaces", "hyprland/window"],
   "modules-center": ["clock"],
-  "modules-right": ["wireplumber", "network", "cpu", "memory", "tray"],
+  "modules-right": ["custom/theme", "wireplumber", "network", "cpu", "memory", "tray", "custom/power"],
+
+  "custom/launcher": {
+    "format": "󰣇",
+    "tooltip-format": "App Launcher (SUPER + Space)",
+    "on-click": "rofi -show drun"
+  },
 
   "hyprland/workspaces": {
     "format": "{id}",
@@ -13,48 +22,60 @@
     "active-only": false,
     "all-outputs": true,
     "persistent-workspaces": {
-      "1": [], "2": [], "3": [], "4": [], "5": [],
-      "6": [], "7": [], "8": [], "9": []
+      "1": [], "2": [], "3": [], "4": [], "5": []
     },
     "sort-by-number": true
   },
 
   "hyprland/window": {
-    "max-length": 48
+    "max-length": 44,
+    "separate-outputs": true
   },
 
   "clock": {
-    "format": "{:%a %d %b  %H:%M}",
-    "format-alt": "{:%Y-%m-%d %H:%M:%S}",
+    "format": "󰥔  {:%a %d %b  %H:%M}",
+    "format-alt": "󰃭  {:%Y-%m-%d  %H:%M:%S}",
     "tooltip-format": "<tt><small>{calendar}</small></tt>"
   },
 
+  "custom/theme": {
+    "format": "󰸉",
+    "tooltip-format": "Switch Wallpaper & Pywal Theme (SUPER + W)",
+    "on-click": "aether-theme --pick"
+  },
+
   "wireplumber": {
-    "format": "VOL {volume}%",
-    "format-muted": "MUTED",
-    "on-click": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
-    "on-click-right": "pavucontrol"
+    "format": "󰕾  {volume}%",
+    "format-muted": "󰖁  MUTED",
+    "on-click": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
   },
 
   "network": {
-    "format-wifi": "WIFI {essid} ({signalStrength}%)",
-    "format-ethernet": "ETH {ifname}",
-    "format-disconnected": "OFFLINE",
-    "tooltip-format": "{ipaddr}/{cidr}"
+    "format-wifi": "󰖩  {essid} ({signalStrength}%)",
+    "format-ethernet": "󰈀  {ifname}",
+    "format-disconnected": "󰖪  OFFLINE",
+    "tooltip-format": "{ipaddr}/{cidr}",
+    "on-click": "kitty -e net-setup"
   },
 
   "cpu": {
-    "format": "CPU {usage}%",
+    "format": "󰻠  {usage}%",
     "interval": 3
   },
 
   "memory": {
-    "format": "MEM {percentage}%",
+    "format": "󰍛  {percentage}%",
     "interval": 5
   },
 
   "tray": {
     "spacing": 8,
     "icon-size": 16
+  },
+
+  "custom/power": {
+    "format": "⏻",
+    "tooltip-format": "Power Menu (SUPER + X)",
+    "on-click": "aether-power"
   }
 }

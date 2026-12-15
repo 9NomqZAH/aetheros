@@ -6,8 +6,9 @@ A reproducible, zero-bloat custom Arch Linux distribution tailored for **Wayland
 
 ## Design Principles & Architecture
 
-- **Zero Bloat:** Ships **only** essential firmware/drivers, PipeWire audio, Bluetooth, `iwd` + `systemd-networkd`/`systemd-resolved`, Hyprland + Waybar + Fuzzel + Mako, `kitty`, `mousepad`, and `yazi`.
+- **Zero Bloat:** Ships **only** essential firmware/drivers, PipeWire audio, Bluetooth, `iwd` + `systemd-networkd`/`systemd-resolved`, Hyprland + Waybar + Rofi (`rofi`, native Wayland 2.0+) + `awww` + Mako + `pywal16` + `adw-gtk-theme`/`nwg-look`, `kitty`, `mousepad`, `nano`, and `yazi`.
   - **No pre-installed compilers** (`gcc`, `clang`), **no** `vim`/`neovim`, **no** `git`, **no** office suites, **no** browsers, and **no** game launchers (`steam`/`lutris`). Developers install their preferred toolchain cleanly via `pacman`.
+  - **Dynamic Pywal Theming:** `aether-theme` uses `awww` + `pywal16` (`wal`) templates in `~/.config/wal/templates/` to extract colors from any wallpaper and live-reload Hyprland borders, Waybar, Rofi, Kitty, Mako notifications, and GTK3/GTK4 (`adw-gtk3-dark` + `libadwaita`) simultaneously.
   - Note on DKMS: When selecting `linux-zen` + `nvidia-open-dkms` or `nvidia-dkms` on the installed target, Arch's `dkms` package pulls `gcc`/`make` as transitive DKMS dependencies on the target system. The **Live ISO** itself uses prebuilt `nvidia-open` on `linux` and compiles `aether-install` on the build host so **no Rust toolchain or compilers exist inside the ISO**.
 - **Centralized Branding (`distro.conf`):** Change `DISTRO_NAME`, `DISTRO_ID`, `DISTRO_ISO_LABEL`, or `DEFAULT_HOSTNAME` once in `distro.conf` and rebuild. `build.sh` propagates branding to `profiledef.sh`, `os-release`, boot menus, and the compiled `aether-install` binary.
 - **Fast Boot & Secure Boot (`systemd-boot` + `sbctl`):**
@@ -38,16 +39,20 @@ aetheros/
 │       │   ├── mkinitcpio.d/linux.preset
 │       │   ├── modprobe.d/nvidia.conf  # options nvidia_drm modeset=1 fbdev=1
 │       │   ├── pacman.conf             # Target/live pacman config with [multilib]
-│       │   ├── skel/                   # Default user dotfiles (~/.bash_profile, hypr, waybar, kitty, fuzzel, mako)
+│       │   ├── skel/                   # Stock fallback dotfiles (~/.bash_profile, hypr, waybar, kitty, rofi, mako)
 │       │   ├── sudoers.d/wheel
 │       │   └── systemd/
 │       │       ├── network/            # 20-wired.network & 25-wireless.network (DHCPv4/IPv6)
 │       │       ├── system/getty@tty1.service.d/autologin.conf
 │       │       └── zram-generator.conf
 │       ├── root/.bash_profile          # Auto-launches aether-install on TTY1
-│       └── usr/local/bin/
-│           ├── net-setup               # Interactive Wi-Fi helper wrapping iwctl
-│           └── aether-live-session     # Optional live Hyprland test session launcher
+│       └── usr/
+│           ├── local/bin/
+│           │   ├── net-setup           # Interactive Wi-Fi helper wrapping iwctl
+│           │   ├── aether-live-session # Optional live Hyprland test session launcher
+│           │   ├── aether-theme        # Wallpaper (awww) + Pywal16 dynamic reload controller
+│           │   └── aether-power        # Rofi session/power menu
+│           └── share/aetheros/configs/ # Curated desktop rice (Hyprland Lua, Rofi, Waybar, Pywal templates, GTK3/4, default wallpaper)
 └── installer/
     ├── Cargo.toml                      # Rust workspace manifest (ratatui + crossterm + serde)
     └── src/
@@ -77,10 +82,10 @@ DEFAULT_HOSTNAME="myos"
 
 ### Prerequisites
 
-Install `archiso` and `rust` on an Arch Linux build host:
+Install `archiso`, `rust`, and `python-pip` on an Arch Linux build host:
 
 ```bash
-sudo pacman -S --needed archiso rust
+sudo pacman -S --needed archiso rust python-pip
 ```
 
 ### Build
@@ -160,4 +165,4 @@ Boot from the USB drive on your target machine:
 1. TTY1 automatically launches **`aether-install`**.
 2. If installing over Wi-Fi, press `n` on the Welcome screen to launch **`net-setup`**, connect to your network, and return to the installer.
 3. Press `Enter` through the pre-selected smart defaults (or customize Disk, Kernel `linux-zen` / `linux-cachyos`, GPU profile, Secure Boot `sbctl`, Locale, and Account).
-4. Reboot into `systemd-boot`, log in on TTY1, and Hyprland starts automatically (`SUPER + Return` for `kitty`, `SUPER + Space` for `fuzzel`, `SUPER + E` for `mousepad`, `SUPER + F` for `yazi`).
+4. Reboot into `systemd-boot`, log in on TTY1, and Hyprland starts automatically (`SUPER + Return` for `kitty`, `SUPER + Space` for `rofi`, `SUPER + W` to pick a wallpaper & regenerate Pywal/GTK/Waybar/Hyprland colors, `SUPER + X` for power menu, `SUPER + E` for `mousepad`, `SUPER + F` for `yazi`).

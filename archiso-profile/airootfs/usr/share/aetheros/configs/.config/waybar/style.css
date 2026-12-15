@@ -1,53 +1,129 @@
+@import url("../../.cache/wal/colors-waybar.css");
+
 * {
     font-family: "JetBrainsMono Nerd Font", monospace;
-    font-size: 13px;
+    font-size: 12.5px;
+    font-weight: 600;
     border: none;
     border-radius: 0;
+    min-height: 0;
 }
 
 window#waybar {
-    background-color: rgba(15, 17, 26, 0.92);
-    color: #c0caf5;
-    border-bottom: 1px solid #292e42;
+    background: transparent;
+    color: @foreground;
+}
+
+#custom-launcher,
+#workspaces,
+#window,
+#clock,
+#custom-theme,
+#wireplumber,
+#network,
+#cpu,
+#memory,
+#tray,
+#custom-power {
+    background-color: alpha(@background, 0.88);
+    color: @foreground;
+    border: 1px solid alpha(@color8, 0.45);
+    border-radius: 10px;
+    padding: 4px 12px;
+    margin: 2px 0;
+}
+
+#custom-launcher {
+    color: @color4;
+    font-size: 15px;
+    padding: 4px 14px;
+}
+
+#custom-launcher:hover {
+    background-color: alpha(@color4, 0.2);
+}
+
+#workspaces {
+    padding: 2px 6px;
 }
 
 #workspaces button {
-    padding: 0 10px;
-    color: #565f89;
+    padding: 2px 8px;
+    margin: 2px 2px;
+    color: @color8;
     background: transparent;
+    border-radius: 7px;
+    transition: all 0.2s ease;
+}
+
+#workspaces button:hover {
+    background-color: alpha(@color4, 0.16);
+    color: @foreground;
 }
 
 #workspaces button.active {
-    color: #7aa2f7;
-    border-bottom: 2px solid #7aa2f7;
+    background-color: @color4;
+    color: @background;
 }
 
 #workspaces button.urgent {
-    color: #f7768e;
+    background-color: @color1;
+    color: @background;
 }
 
-#window, #clock, #wireplumber, #network, #cpu, #memory, #tray {
-    padding: 0 10px;
-    color: #c0caf5;
+#window {
+    color: @color7;
+}
+
+window#waybar.empty #window {
+    background: transparent;
+    border: none;
+    padding: 0;
 }
 
 #clock {
-    color: #7dcfff;
-    font-weight: bold;
+    color: @color6;
 }
 
 #clock:hover {
-    color: #bb9af7;
+    color: @color5;
+}
+
+#custom-theme {
+    color: @color5;
+    font-size: 14px;
+    padding: 4px 13px;
+}
+
+#custom-theme:hover {
+    background-color: alpha(@color5, 0.2);
+}
+
+#wireplumber {
+    color: @color4;
 }
 
 #wireplumber.muted {
-    color: #f7768e;
+    color: @color1;
 }
 
 #network.disconnected {
-    color: #f7768e;
+    color: @color1;
 }
 
-#cpu, #memory {
-    color: #9ece6a;
+#cpu {
+    color: @color2;
+}
+
+#memory {
+    color: @color3;
+}
+
+#custom-power {
+    color: @color1;
+    padding: 4px 13px;
+}
+
+#custom-power:hover {
+    background-color: alpha(@color1, 0.22);
 }

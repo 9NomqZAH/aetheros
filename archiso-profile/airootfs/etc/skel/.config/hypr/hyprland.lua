@@ -45,7 +45,7 @@ hl.monitor({
 
 -- Core apps
 local terminal = "kitty"
-local launcher = "fuzzel"
+local launcher = "rofi -show drun"
 local editor   = "mousepad"
 local files    = "kitty -e yazi"
 
@@ -113,6 +113,13 @@ hl.config({
     xwayland = {
         force_zero_scaling = true,
     },
+})
+
+-- Keep launcher/power dialogs floating if they ever land on XWayland
+hl.window_rule({
+    name  = "rofi-float",
+    match = { class = "^rofi$" },
+    float = true,
 })
 
 -- Keybindings

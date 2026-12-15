@@ -47,6 +47,19 @@ fn rewrite_gpu_env_block(rel_hypr_path: &str, env_block: &str, dry: bool, tx: &S
     Ok(())
 }
 
+fn create_symlink(target: &Path, dst: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, dst)?;
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (target, dst);
+        bail!("POSIX symlinks require a Unix host")
+    }
+}
+
 fn stage(tx: &Sender<InstallEvent>, percent: u16, title: &str) {
     let _ = tx.send(InstallEvent::Stage {
         title: title.to_string(),
@@ -312,23 +325,35 @@ pub fn build_package_list(cfg: &InstallConfig) -> Vec<&'static str> {
         "wireplumber",
         "bluez",
         "bluez-utils",
-        // Wayland Compositor & Minimal UI
+        // Wayland Compositor, Rofi, Wallpaper & Dynamic GTK Theming
         "hyprland",
         "xdg-desktop-portal-hyprland",
         "xdg-desktop-portal-gtk",
         "xorg-xwayland",
         "waybar",
-        "fuzzel",
+        "rofi",
+        "awww",
         "mako",
+        "libnotify",
         "wl-clipboard",
         "hyprpolkitagent",
         "qt5-wayland",
         "qt6-wayland",
+        "gtk3",
+        "gtk4",
+        "dconf",
+        "adw-gtk-theme",
+        "nwg-look",
+        "python",
+        "python-pip",
+        "python-pillow",
+        "imagemagick",
         "ttf-jetbrains-mono-nerd",
         "noto-fonts",
         // Minimal User Applications (NO compilers, NO vim/neovim, NO office)
         "kitty",
         "mousepad",
+        "nano",
         "yazi",
     ];
 
@@ -383,6 +408,8 @@ fn copy_system_configs(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -> Result
         "/etc/sudoers.d/wheel",
         "/etc/os-release",
         "/usr/local/bin/net-setup",
+        "/usr/local/bin/aether-theme",
+        "/usr/local/bin/aether-power",
     ];
     for path in files_to_copy {
         let _ = tx.send(InstallEvent::Log(format!("  copy {path} -> /mnt{path}")));
@@ -394,12 +421,20 @@ fn copy_system_configs(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -> Result
             fs::copy(path, &dst).with_context(|| format!("Failed copying {path}"))?;
         }
     }
-    if !dry && Path::new("/mnt/usr/local/bin/net-setup").exists() {
-        run_logged(tx, dry, "chmod", &["755", "/mnt/usr/local/bin/net-setup"])?;
+    for bin in [
+        "/mnt/usr/local/bin/net-setup",
+        "/mnt/usr/local/bin/aether-theme",
+        "/mnt/usr/local/bin/aether-power",
+    ] {
+        if !dry && Path::new(bin).exists() {
+            run_logged(tx, dry, "chmod", &["755", bin])?;
+        }
     }
     if !dry && Path::new("/mnt/etc/sudoers.d/wheel").exists() {
         run_logged(tx, dry, "chmod", &["440", "/mnt/etc/sudoers.d/wheel"])?;
     }
+
+    install_pywal_target(dry, tx)?;
 
     // Copy /etc/skel recursively
     run_logged(tx, dry, "cp", &["-a", "/etc/skel/.", "/mnt/etc/skel/"])?;
@@ -603,9 +638,9 @@ fn configure_user_and_services(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -
     // from inside the chroot (rm fails EBUSY, ln fails EEXIST/same-file).
     if !dry {
         let _ = fs::remove_file("/mnt/etc/resolv.conf");
-        let _ = std::os::unix::fs::symlink(
-            "/run/systemd/resolve/stub-resolv.conf",
-            "/mnt/etc/resolv.conf",
+        let _ = create_symlink(
+            Path::new("/run/systemd/resolve/stub-resolv.conf"),
+            Path::new("/mnt/etc/resolv.conf"),
         );
     }
     run_logged(
@@ -651,7 +686,7 @@ fn copy_dir_all(src: &Path, dst: &Path, dry: bool, tx: &Sender<InstallEvent>) ->
         } else if ty.is_symlink() {
             let target = fs::read_link(entry.path())?;
             let _ = fs::remove_file(&to);
-            std::os::unix::fs::symlink(target, &to)?;
+            create_symlink(&target, &to)?;
         } else {
             fs::copy(entry.path(), &to)?;
         }
@@ -693,6 +728,89 @@ fn install_curated_configs(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -> Re
             fs::write(p, updated)?;
         }
     }
+
+    // Ensure the created user owns their entire home directory & config files
+    let home_in_chroot = format!("/home/{}", cfg.username);
+    let owner = format!("{0}:{0}", cfg.username);
+    run_logged(
+        tx,
+        cfg.dry_run,
+        "arch-chroot",
+        &["/mnt", "chown", "-R", &owner, &home_in_chroot],
+    )?;
+    Ok(())
+}
+
+// Runs a command but only logs a warning on failure: pywal is a nice-to-have,
+// it must never abort the whole installation.
+fn try_logged(tx: &Sender<InstallEvent>, dry: bool, program: &str, args: &[&str], warn: &str) {
+    if let Err(e) = run_logged(tx, dry, program, args) {
+        let _ = tx.send(InstallEvent::Log(format!("  [WARN] {warn}: {e}")));
+    }
+}
+
+fn install_pywal_target(dry: bool, tx: &Sender<InstallEvent>) -> Result<()> {
+    let _ = tx.send(InstallEvent::Log(
+        "  install pywal16 into /opt/pywal16 (venv)".to_string(),
+    ));
+    try_logged(
+        tx,
+        dry,
+        "arch-chroot",
+        &[
+            "/mnt",
+            "python",
+            "-m",
+            "venv",
+            "--system-site-packages",
+            "/opt/pywal16",
+        ],
+        "python venv creation failed",
+    );
+
+    let staged_wheels = Path::new("/opt/aether-wheels");
+    if staged_wheels.exists() && !dry {
+        copy_dir_all(staged_wheels, Path::new("/mnt/tmp/aether-wheels"), dry, tx)?;
+        try_logged(
+            tx,
+            dry,
+            "arch-chroot",
+            &[
+                "/mnt",
+                "/opt/pywal16/bin/pip",
+                "install",
+                "--no-deps",
+                "--no-index",
+                "--find-links",
+                "/tmp/aether-wheels",
+                "pywal16",
+            ],
+            "offline pywal16 wheel install failed",
+        );
+        let _ = fs::remove_dir_all("/mnt/tmp/aether-wheels");
+    } else {
+        try_logged(
+            tx,
+            dry,
+            "arch-chroot",
+            &[
+                "/mnt",
+                "/opt/pywal16/bin/pip",
+                "install",
+                "--no-deps",
+                "pywal16",
+            ],
+            "pywal16 pip install failed (needs network)",
+        );
+    }
+
+    try_logged(
+        tx,
+        dry,
+        "arch-chroot",
+        &["/mnt", "ln", "-sf", "/opt/pywal16/bin/wal", "/usr/local/bin/wal"],
+        "wal symlink failed",
+    );
     Ok(())
 }
 
@@ -836,12 +954,34 @@ mod tests {
         assert!(pkgs.contains(&"linux-zen"));
         assert!(pkgs.contains(&"nvidia-open-dkms"));
         assert!(pkgs.contains(&"hyprland"));
+        assert!(pkgs.contains(&"rofi"));
+        assert!(pkgs.contains(&"awww"));
+        assert!(pkgs.contains(&"adw-gtk-theme"));
+        assert!(pkgs.contains(&"nwg-look"));
+        assert!(pkgs.contains(&"dconf"));
+        assert!(pkgs.contains(&"python-pip"));
+        assert!(pkgs.contains(&"python-pillow"));
+        assert!(pkgs.contains(&"imagemagick"));
         assert!(pkgs.contains(&"kitty"));
         assert!(pkgs.contains(&"mousepad"));
+        assert!(pkgs.contains(&"nano"));
         assert!(pkgs.contains(&"sbctl"));
-        // Verify zero bloat exclusions
-        for forbidden in ["gcc", "clang", "vim", "neovim", "git", "steam", "libreoffice", "networkmanager"] {
-            assert!(!pkgs.contains(&forbidden), "Found forbidden bloat package: {forbidden}");
+        // Verify zero bloat exclusions and fuzzel removal
+        for forbidden in [
+            "fuzzel",
+            "gcc",
+            "clang",
+            "vim",
+            "neovim",
+            "git",
+            "steam",
+            "libreoffice",
+            "networkmanager",
+        ] {
+            assert!(
+                !pkgs.contains(&forbidden),
+                "Found forbidden bloat/replaced package: {forbidden}"
+            );
         }
     }
 }

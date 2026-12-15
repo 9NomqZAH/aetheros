@@ -142,7 +142,25 @@ done
 # Ensure script permissions inside airootfs
 chmod 755 "${STAGED_PROFILE}/airootfs/usr/local/bin/net-setup" || true
 chmod 755 "${STAGED_PROFILE}/airootfs/usr/local/bin/aether-live-session" || true
+chmod 755 "${STAGED_PROFILE}/airootfs/usr/local/bin/aether-theme" || true
+chmod 755 "${STAGED_PROFILE}/airootfs/usr/local/bin/aether-power" || true
 chmod 755 "${STAGED_PROFILE}/airootfs/root/.bash_profile" || true
+
+# Stage pywal16 (PyPI pure-Python package, since python-pywal is AUR-only)
+WHEELS_DIR="${STAGED_PROFILE}/airootfs/opt/aether-wheels"
+if command -v python3 >/dev/null 2>&1 && python3 -m pip --version >/dev/null 2>&1; then
+    log "Staging pywal16 wheel for offline/live installation..."
+    mkdir -p "$WHEELS_DIR"
+    if python3 -m pip download --no-deps --only-binary=:all: -d "$WHEELS_DIR" pywal16 >/dev/null 2>&1; then
+        python3 -m pip install --no-deps --no-index --find-links "$WHEELS_DIR" \
+            --ignore-installed --no-warn-script-location \
+            --root "${STAGED_PROFILE}/airootfs" --prefix /usr pywal16 >/dev/null 2>&1 || true
+    else
+        warn "Could not download pywal16 wheel; target installer will fetch pywal16 from PyPI during install."
+    fi
+else
+    warn "python3-pip not found on build host; target installer will fetch pywal16 from PyPI during install."
+fi
 
 # Create systemd service symlinks & stub resolv.conf cleanly on Linux build host
 mkdir -p "${STAGED_PROFILE}/airootfs/etc/systemd/system/multi-user.target.wants"

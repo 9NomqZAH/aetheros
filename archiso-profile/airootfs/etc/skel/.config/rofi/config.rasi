@@ -1,0 +1,13 @@
+configuration {
+    modi: "drun,run,window";
+    show-icons: true;
+    icon-theme: "Adwaita";
+    display-drun: "Apps";
+    display-run: "Run";
+    display-window: "Windows";
+    drun-display-format: "{name}";
+    terminal: "kitty";
+    font: "JetBrainsMono Nerd Font 11";
+}
+
+@theme "~/.config/rofi/theme.rasi"

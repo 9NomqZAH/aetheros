@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# aether-power: Minimal Rofi session/power menu for Hyprland
+
+choice="$(printf 'Logout (Hyprland)\nReboot\nShutdown\n' | rofi -dmenu -i -p "Power" || true)"
+
+case "$choice" in
+    "Logout (Hyprland)")
+        hyprctl dispatch exit
+        ;;
+    "Reboot")
+        systemctl reboot
+        ;;
+    "Shutdown")
+        systemctl poweroff
+        ;;
+    *)
+        exit 0
+        ;;
+esac

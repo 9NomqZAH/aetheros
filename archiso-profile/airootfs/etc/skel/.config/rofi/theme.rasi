@@ -1,0 +1,73 @@
+* {
+    bg:               #0f111ae6;
+    bg-solid:         #0f111a;
+    bg-alt:           #15161eff;
+    bg-sel:           #7aa2f733;
+    fg:               #c0caf5;
+    fg-muted:         #565f89;
+    accent:           #7aa2f7;
+    border-col:       #7aa2f7cc;
+    background-color: transparent;
+    text-color:       @fg;
+    margin:           0px;
+    padding:          0px;
+    spacing:          0px;
+}
+
+window {
+    location:         center;
+    width:            540px;
+    border-radius:    12px;
+    border:           2px solid;
+    border-color:     @border-col;
+    background-color: @bg;
+    padding:          14px;
+}
+
+mainbox {
+    spacing:  10px;
+    children: [ "inputbar", "listview" ];
+}
+
+inputbar {
+    background-color: @bg-alt;
+    border-radius:    8px;
+    padding:          10px 14px;
+    spacing:          10px;
+    children:         [ "prompt", "entry" ];
+}
+
+prompt {
+    text-color: @accent;
+}
+
+entry {
+    placeholder:       "Search...";
+    placeholder-color: @fg-muted;
+}
+
+listview {
+    lines:        8;
+    fixed-height: true;
+    spacing:      4px;
+}
+
+element {
+    padding:       8px 12px;
+    border-radius: 8px;
+    spacing:       10px;
+}
+
+element selected.normal {
+    background-color: @bg-sel;
+    border:           1px solid;
+    border-color:     @accent;
+}
+
+element-icon {
+    size: 20px;
+}
+
+element-text {
+    vertical-align: 0.5;
+}

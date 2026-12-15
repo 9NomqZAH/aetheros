@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# aether-theme: Wallpaper + Pywal16 dynamic theming controller for AetherOS
+# Updates: awww wallpaper, Hyprland borders, Waybar, Rofi, Kitty, Mako, and GTK3/GTK4.
+
+WALL_DIR="${HOME}/Pictures/Wallpapers"
+FALLBACK_WALL="/usr/share/aetheros/configs/Pictures/Wallpapers/aether-default.png"
+STATE_DIR="${HOME}/.cache/aether"
+STATE_FILE="${STATE_DIR}/current_wallpaper"
+WAL_CACHE="${HOME}/.cache/wal"
+
+ensure_awww_daemon() {
+    if ! pgrep -x awww-daemon >/dev/null 2>&1; then
+        nohup awww-daemon >/dev/null 2>&1 &
+    fi
+    # Wait up to 4 seconds for the Wayland awww socket to become ready
+    for _ in $(seq 1 20); do
+        if awww query >/dev/null 2>&1; then
+            return 0
+        fi
+        sleep 0.2
+    done
+    return 0
+}
+
+sync_gtk_theme() {
+    mkdir -p "${HOME}/.config/gtk-3.0" "${HOME}/.config/gtk-4.0"
+
+    if [[ ! -f "${HOME}/.config/gtk-3.0/gtk.css" ]]; then
+        printf '@import url("../../.cache/wal/colors-gtk.css");\n' > "${HOME}/.config/gtk-3.0/gtk.css"
+    fi
+    if [[ ! -f "${HOME}/.config/gtk-4.0/gtk.css" ]]; then
+        printf '@import url("../../.cache/wal/colors-gtk.css");\n' > "${HOME}/.config/gtk-4.0/gtk.css"
+    fi
+
+    if command -v gsettings >/dev/null 2>&1; then
+        gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' >/dev/null 2>&1 || true
+        gsettings set org.gnome.desktop.interface icon-theme 'Adwaita' >/dev/null 2>&1 || true
+        # Toggle briefly so running GTK3 apps immediately reload colors-gtk.css
+        gsettings set org.gnome.desktop.interface gtk-theme 'Adwaita-dark' >/dev/null 2>&1 || true
+        gsettings set org.gnome.desktop.interface gtk-theme 'adw-gtk3-dark' >/dev/null 2>&1 || true
+    fi
+}
+
+reload_components() {
+    local quiet="${1:-0}"
+    local wallpaper_name="${2:-theme}"
+
+    # 1. Hyprland (reads ~/.cache/wal/colors-hyprland.lua)
+    if command -v hyprctl >/dev/null 2>&1; then
+        hyprctl reload >/dev/null 2>&1 || true
+    fi
+
+    # 2. Waybar hot CSS reload
+    if pgrep -x waybar >/dev/null 2>&1; then
+        pkill -SIGUSR2 waybar >/dev/null 2>&1 || true
+    fi
+
+    # 3. Kitty live color reload
+    if pgrep -x kitty >/dev/null 2>&1; then
+        pkill -SIGUSR1 kitty >/dev/null 2>&1 || true
+    fi
+
+    # 4. Mako notification colors
+    if [[ -f "${WAL_CACHE}/colors-mako" ]]; then
+        mkdir -p "${HOME}/.config/mako"
+        cp -f "${WAL_CACHE}/colors-mako" "${HOME}/.config/mako/config"
+        if command -v makoctl >/dev/null 2>&1; then
+            makoctl reload >/dev/null 2>&1 || true
+        fi
+    fi
+
+    # 5. GTK3 / GTK4 (adw-gtk3-dark + libadwaita CSS)
+    sync_gtk_theme
+
+    # 6. Notification (skip on initial login boot)
+    if [[ "$quiet" == "0" ]] && command -v notify-send >/dev/null 2>&1; then
+        notify-send -a "AetherOS Theme" "Theme Updated" "Applied palette from ${wallpaper_name}" || true
+    fi
+}
+
+apply_wallpaper() {
+    local wallpaper="$1"
+    local quiet="${2:-0}"
+
+    if [[ ! -f "$wallpaper" ]]; then
+        echo "Wallpaper not found: $wallpaper" >&2
+        exit 1
+    fi
+
+    wallpaper="$(readlink -f "$wallpaper")"
+    mkdir -p "$STATE_DIR"
+    printf '%s\n' "$wallpaper" > "$STATE_FILE"
+
+    ensure_awww_daemon
+    awww img "$wallpaper" \
+        --transition-type grow \
+        --transition-pos center \
+        --transition-duration 1.0 \
+        --transition-fps 60 >/dev/null 2>&1 || true
+
+    if command -v wal >/dev/null 2>&1; then
+        wal -i "$wallpaper" -n -q || true
+    fi
+
+    reload_components "$quiet" "$(basename "$wallpaper")"
+}
+
+pick_wallpaper() {
+    local search_dir="$WALL_DIR"
+    if [[ ! -d "$search_dir" ]] || [[ -z "$(find "$search_dir" -maxdepth 2 -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \) 2>/dev/null)" ]]; then
+        search_dir="/usr/share/aetheros/configs/Pictures/Wallpapers"
+    fi
+
+    mapfile -t wallpapers < <(find "$search_dir" -maxdepth 2 -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \) | sort)
+    if [[ ${#wallpapers[@]} -eq 0 ]]; then
+        command -v notify-send >/dev/null 2>&1 && notify-send "AetherOS Theme" "No wallpapers found in ${WALL_DIR}"
+        exit 1
+    fi
+
+    local menu=""
+    for wp in "${wallpapers[@]}"; do
+        menu+="$(basename "$wp")"$'\n'
+    done
+
+    local chosen
+    chosen="$(printf '%s' "$menu" | rofi -dmenu -i -p "Wallpaper" || true)"
+    [[ -z "$chosen" ]] && exit 0
+
+    for wp in "${wallpapers[@]}"; do
+        if [[ "$(basename "$wp")" == "$chosen" ]]; then
+            apply_wallpaper "$wp" 0
+            exit 0
+        fi
+    done
+}
+
+init_session() {
+    local target=""
+    if [[ -f "$STATE_FILE" ]]; then
+        target="$(cat "$STATE_FILE" 2>/dev/null || true)"
+    fi
+    if [[ -z "$target" || ! -f "$target" ]]; then
+        if [[ -f "${WALL_DIR}/aether-default.png" ]]; then
+            target="${WALL_DIR}/aether-default.png"
+        elif [[ -f "$FALLBACK_WALL" ]]; then
+            target="$FALLBACK_WALL"
+        fi
+    fi
+
+    if [[ -n "$target" && -f "$target" ]]; then
+        apply_wallpaper "$target" 1
+    else
+        sync_gtk_theme
+    fi
+}
+
+usage() {
+    cat <<EOF
+Usage: aether-theme [OPTION | IMAGE_PATH]
+
+Options:
+  --init         Initialize awww + Pywal palette at Hyprland startup
+  --pick         Open Rofi wallpaper picker and apply selected theme
+  --reload       Reload Hyprland, Waybar, Kitty, Mako & GTK from current wal cache
+  -h, --help     Show this help message
+EOF
+}
+
+case "${1:-}" in
+    --init)
+        init_session
+        ;;
+    --pick)
+        pick_wallpaper
+        ;;
+    --reload)
+        reload_components 0 "current cache"
+        ;;
+    -h|--help|"")
+        usage
+        ;;
+    *)
+        apply_wallpaper "$1" 0
+        ;;
+esac

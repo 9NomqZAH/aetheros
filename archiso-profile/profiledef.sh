@@ -34,5 +34,7 @@ file_permissions=(
     ["/etc/sudoers.d/wheel"]="0:0:440"
     ["/usr/local/bin/net-setup"]="0:0:755"
     ["/usr/local/bin/aether-live-session"]="0:0:755"
+    ["/usr/local/bin/aether-theme"]="0:0:755"
+    ["/usr/local/bin/aether-power"]="0:0:755"
     ["/usr/local/bin/aether-install"]="0:0:755"
 )
