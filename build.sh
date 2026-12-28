@@ -69,8 +69,21 @@ INSTALLER_TARGET_DIR="${SCRIPT_DIR}/installer/target"
 INSTALLER_BIN_PATH="${INSTALLER_TARGET_DIR}/release/${INSTALLER_BIN}"
 
 if [[ "$SKIP_INSTALLER" == "0" ]]; then
-    command -v cargo >/dev/null 2>&1 || err "cargo not found. Install 'rust' on your build host."
+    command -v cargo >/dev/null 2>&1 || err "cargo not found. Install 'rust' on your build host: pacman -Syu rust"
     log "Compiling ${INSTALLER_BIN} (release) for ${DISTRO_NAME}..."
+
+    # Verify rustc actually executes (catches rustup with no default toolchain or partial Arch libLLVM upgrades)
+    if [[ -n "${SUDO_USER:-}" ]]; then
+        sudo -u "$SUDO_USER" rustc -vV >/dev/null 2>&1 || {
+            sudo -u "$SUDO_USER" rustc -vV || true
+            err "rustc failed to run. If using rustup: 'rustup default stable'. If using Arch 'rust' package: 'sudo pacman -Syu rust'."
+        }
+    else
+        rustc -vV >/dev/null 2>&1 || {
+            rustc -vV || true
+            err "rustc failed to run. If using rustup: 'rustup default stable' (or run via sudo from your user). If using Arch 'rust' package: 'pacman -Syu rust'."
+        }
+    fi
 
     # Build as the invoking sudo user if available so cargo cache stays owned by them
     CARGO_ENV=(
