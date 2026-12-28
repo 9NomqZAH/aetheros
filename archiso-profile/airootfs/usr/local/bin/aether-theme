@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# aether-theme: Wallpaper + Pywal16 dynamic theming controller for AetherOS
-# Updates: awww wallpaper, Hyprland borders, Waybar, Rofi, Kitty, Mako, and GTK3/GTK4.
+# aether-theme: Wallpaper (awww) + Custom Perceptual Palette Engine (Pywal alternative)
+# Dynamically updates Quickshell, Hyprland, Rofi, Kitty, Mako, and all GTK2/GTK3/GTK4 apps.
 
 WALL_DIR="${HOME}/Pictures/Wallpapers"
 FALLBACK_WALL="/usr/share/aetheros/configs/Pictures/Wallpapers/aether-default.png"
+PALETTE_ENGINE="/usr/local/lib/aether/palette.py"
 STATE_DIR="${HOME}/.cache/aether"
 STATE_FILE="${STATE_DIR}/current_wallpaper"
-WAL_CACHE="${HOME}/.cache/wal"
+MODE_FILE="${STATE_DIR}/current_mode"
 
 ensure_awww_daemon() {
     if ! pgrep -x awww-daemon >/dev/null 2>&1; then
         nohup awww-daemon >/dev/null 2>&1 &
     fi
-    # Wait up to 4 seconds for the Wayland awww socket to become ready
-    for _ in $(seq 1 20); do
+    for _ in $(seq 1 25); do
         if awww query >/dev/null 2>&1; then
             return 0
         fi
@@ -25,64 +25,96 @@ ensure_awww_daemon() {
 }
 
 sync_gtk_theme() {
-    mkdir -p "${HOME}/.config/gtk-3.0" "${HOME}/.config/gtk-4.0"
+    local mode="${1:-dark}"
+    local gtk_theme="adw-gtk3-dark"
+    local tmp_toggle="Adwaita-dark"
+    local color_scheme="prefer-dark"
+    local prefer_dark="1"
 
-    if [[ ! -f "${HOME}/.config/gtk-3.0/gtk.css" ]]; then
-        printf '@import url("../../.cache/wal/colors-gtk.css");\n' > "${HOME}/.config/gtk-3.0/gtk.css"
+    if [[ "$mode" == "light" ]]; then
+        gtk_theme="adw-gtk3"
+        tmp_toggle="Adwaita"
+        color_scheme="prefer-light"
+        prefer_dark="0"
     fi
-    if [[ ! -f "${HOME}/.config/gtk-4.0/gtk.css" ]]; then
-        printf '@import url("../../.cache/wal/colors-gtk.css");\n' > "${HOME}/.config/gtk-4.0/gtk.css"
+
+    mkdir -p "${HOME}/.config/gtk-3.0" "${HOME}/.config/gtk-4.0"
+    printf '@import url("../../.cache/aether/colors-gtk3.css");\n' > "${HOME}/.config/gtk-3.0/gtk.css"
+    printf '@import url("../../.cache/aether/colors-gtk4.css");\n' > "${HOME}/.config/gtk-4.0/gtk.css"
+
+    for ini in "${HOME}/.config/gtk-3.0/settings.ini" "${HOME}/.config/gtk-4.0/settings.ini"; do
+        if [[ -f "$ini" ]]; then
+            sed -i \
+                -e "s|^gtk-theme-name=.*|gtk-theme-name=${gtk_theme}|" \
+                -e "s|^gtk-application-prefer-dark-theme=.*|gtk-application-prefer-dark-theme=${prefer_dark}|" \
+                "$ini" || true
+        fi
+    done
+
+    if [[ -f "${HOME}/.gtkrc-2.0" ]]; then
+        sed -i \
+            -e "s|^gtk-theme-name=.*|gtk-theme-name=\"${gtk_theme}\"|" \
+            -e "s|^gtk-application-prefer-dark-theme=.*|gtk-application-prefer-dark-theme=${prefer_dark}|" \
+            "${HOME}/.gtkrc-2.0" || true
     fi
 
     if command -v gsettings >/dev/null 2>&1; then
-        gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' >/dev/null 2>&1 || true
+        gsettings set org.gnome.desktop.interface color-scheme "$color_scheme" >/dev/null 2>&1 || true
         gsettings set org.gnome.desktop.interface icon-theme 'Adwaita' >/dev/null 2>&1 || true
-        # Toggle briefly so running GTK3 apps immediately reload colors-gtk.css
-        gsettings set org.gnome.desktop.interface gtk-theme 'Adwaita-dark' >/dev/null 2>&1 || true
-        gsettings set org.gnome.desktop.interface gtk-theme 'adw-gtk3-dark' >/dev/null 2>&1 || true
+        # Brief theme toggle forces open GTK3 applications (e.g. Mousepad, nwg-look) to reload CSS live
+        gsettings set org.gnome.desktop.interface gtk-theme "$tmp_toggle" >/dev/null 2>&1 || true
+        gsettings set org.gnome.desktop.interface gtk-theme "$gtk_theme" >/dev/null 2>&1 || true
     fi
 }
 
 reload_components() {
     local quiet="${1:-0}"
     local wallpaper_name="${2:-theme}"
+    local mode="${3:-dark}"
 
-    # 1. Hyprland (reads ~/.cache/wal/colors-hyprland.lua)
+    # 1. Hyprland: apply live border colors immediately + reload hyprland.lua
     if command -v hyprctl >/dev/null 2>&1; then
+        if [[ -f "${STATE_DIR}/colors.sh" ]]; then
+            # shellcheck disable=SC1091
+            source "${STATE_DIR}/colors.sh"
+            local a1="${AETHER_ACCENT#\#}ee"
+            local a2="${AETHER_ACCENT_ALT#\#}ee"
+            local ib="${AETHER_BORDER#\#}99"
+            hyprctl keyword general:col.active_border "rgba(${a1}) rgba(${a2}) 45deg" >/dev/null 2>&1 || true
+            hyprctl keyword general:col.inactive_border "rgba(${ib})" >/dev/null 2>&1 || true
+        fi
         hyprctl reload >/dev/null 2>&1 || true
     fi
 
-    # 2. Waybar hot CSS reload
+    # 2. Quickshell auto-reloads ~/.cache/aether/colors.json via FileView watchChanges!
+    #    Also support Waybar fallback if running in stock mode.
     if pgrep -x waybar >/dev/null 2>&1; then
         pkill -SIGUSR2 waybar >/dev/null 2>&1 || true
     fi
 
-    # 3. Kitty live color reload
+    # 3. Kitty live terminal color reload
     if pgrep -x kitty >/dev/null 2>&1; then
         pkill -SIGUSR1 kitty >/dev/null 2>&1 || true
     fi
 
-    # 4. Mako notification colors
-    if [[ -f "${WAL_CACHE}/colors-mako" ]]; then
-        mkdir -p "${HOME}/.config/mako"
-        cp -f "${WAL_CACHE}/colors-mako" "${HOME}/.config/mako/config"
-        if command -v makoctl >/dev/null 2>&1; then
-            makoctl reload >/dev/null 2>&1 || true
-        fi
+    # 4. Mako (if running)
+    if pgrep -x mako >/dev/null 2>&1 && command -v makoctl >/dev/null 2>&1; then
+        makoctl reload >/dev/null 2>&1 || true
     fi
 
-    # 5. GTK3 / GTK4 (adw-gtk3-dark + libadwaita CSS)
-    sync_gtk_theme
+    # 5. GTK2 / GTK3 / GTK4 (Libadwaita) full color sync
+    sync_gtk_theme "$mode"
 
-    # 6. Notification (skip on initial login boot)
+    # 6. Notification (Quickshell NotificationServer displays this directly)
     if [[ "$quiet" == "0" ]] && command -v notify-send >/dev/null 2>&1; then
-        notify-send -a "AetherOS Theme" "Theme Updated" "Applied palette from ${wallpaper_name}" || true
+        notify-send -a "AetherOS Theme" "Theme Updated (${mode})" "Applied perceptual palette from ${wallpaper_name}" || true
     fi
 }
 
 apply_wallpaper() {
     local wallpaper="$1"
-    local quiet="${2:-0}"
+    local mode="${2:-dark}"
+    local quiet="${3:-0}"
 
     if [[ ! -f "$wallpaper" ]]; then
         echo "Wallpaper not found: $wallpaper" >&2
@@ -92,22 +124,37 @@ apply_wallpaper() {
     wallpaper="$(readlink -f "$wallpaper")"
     mkdir -p "$STATE_DIR"
     printf '%s\n' "$wallpaper" > "$STATE_FILE"
+    printf '%s\n' "$mode" > "$MODE_FILE"
 
     ensure_awww_daemon
     awww img "$wallpaper" \
         --transition-type grow \
         --transition-pos center \
-        --transition-duration 1.0 \
+        --transition-duration 0.9 \
         --transition-fps 60 >/dev/null 2>&1 || true
 
-    if command -v wal >/dev/null 2>&1; then
-        wal -i "$wallpaper" -n -q || true
+    if [[ -f "$PALETTE_ENGINE" ]] && command -v python3 >/dev/null 2>&1; then
+        python3 "$PALETTE_ENGINE" "$wallpaper" --mode "$mode" --home "$HOME"
     fi
 
-    reload_components "$quiet" "$(basename "$wallpaper")"
+    reload_components "$quiet" "$(basename "$wallpaper")" "$mode"
+}
+
+get_current_mode() {
+    if [[ -f "$MODE_FILE" ]]; then
+        local m
+        m="$(cat "$MODE_FILE" 2>/dev/null || true)"
+        if [[ "$m" == "light" || "$m" == "dark" ]]; then
+            printf '%s' "$m"
+            return
+        fi
+    fi
+    printf 'dark'
 }
 
 pick_wallpaper() {
+    local mode
+    mode="$(get_current_mode)"
     local search_dir="$WALL_DIR"
     if [[ ! -d "$search_dir" ]] || [[ -z "$(find "$search_dir" -maxdepth 2 -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \) 2>/dev/null)" ]]; then
         search_dir="/usr/share/aetheros/configs/Pictures/Wallpapers"
@@ -119,24 +166,36 @@ pick_wallpaper() {
         exit 1
     fi
 
-    local menu=""
+    local menu="[Toggle Mode: ${mode} -> $( [[ "$mode" == "dark" ]] && echo light || echo dark )]"$'\n'
     for wp in "${wallpapers[@]}"; do
         menu+="$(basename "$wp")"$'\n'
     done
 
     local chosen
-    chosen="$(printf '%s' "$menu" | rofi -dmenu -i -p "Wallpaper" || true)"
+    chosen="$(printf '%s' "$menu" | rofi -dmenu -i -p "Aether Theme" || true)"
     [[ -z "$chosen" ]] && exit 0
+
+    if [[ "$chosen" == "[Toggle Mode:"* ]]; then
+        local next_mode="light"
+        [[ "$mode" == "light" ]] && next_mode="dark"
+        local cur_wp=""
+        [[ -f "$STATE_FILE" ]] && cur_wp="$(cat "$STATE_FILE" 2>/dev/null || true)"
+        [[ -z "$cur_wp" || ! -f "$cur_wp" ]] && cur_wp="${wallpapers[0]}"
+        apply_wallpaper "$cur_wp" "$next_mode" 0
+        exit 0
+    fi
 
     for wp in "${wallpapers[@]}"; do
         if [[ "$(basename "$wp")" == "$chosen" ]]; then
-            apply_wallpaper "$wp" 0
+            apply_wallpaper "$wp" "$mode" 0
             exit 0
         fi
     done
 }
 
 init_session() {
+    local mode
+    mode="$(get_current_mode)"
     local target=""
     if [[ -f "$STATE_FILE" ]]; then
         target="$(cat "$STATE_FILE" 2>/dev/null || true)"
@@ -150,20 +209,21 @@ init_session() {
     fi
 
     if [[ -n "$target" && -f "$target" ]]; then
-        apply_wallpaper "$target" 1
+        apply_wallpaper "$target" "$mode" 1
     else
-        sync_gtk_theme
+        sync_gtk_theme "$mode"
     fi
 }
 
 usage() {
     cat <<EOF
-Usage: aether-theme [OPTION | IMAGE_PATH]
+Usage: aether-theme [OPTION | IMAGE_PATH] [--mode dark|light]
 
 Options:
-  --init         Initialize awww + Pywal palette at Hyprland startup
-  --pick         Open Rofi wallpaper picker and apply selected theme
-  --reload       Reload Hyprland, Waybar, Kitty, Mako & GTK from current wal cache
+  --init         Initialize awww + perceptual palette at Hyprland startup
+  --pick         Open Rofi wallpaper & dark/light mode picker
+  --toggle-mode  Switch between dark and light adaptive palettes
+  --reload       Reload Hyprland, Quickshell, Kitty, Mako & GTK from cache
   -h, --help     Show this help message
 EOF
 }
@@ -175,13 +235,28 @@ case "${1:-}" in
     --pick)
         pick_wallpaper
         ;;
+    --toggle-mode)
+        cur_mode="$(get_current_mode)"
+        next_mode="light"
+        [[ "$cur_mode" == "light" ]] && next_mode="dark"
+        cur_wp=""
+        [[ -f "$STATE_FILE" ]] && cur_wp="$(cat "$STATE_FILE" 2>/dev/null || true)"
+        [[ -z "$cur_wp" || ! -f "$cur_wp" ]] && cur_wp="$FALLBACK_WALL"
+        apply_wallpaper "$cur_wp" "$next_mode" 0
+        ;;
     --reload)
-        reload_components 0 "current cache"
+        reload_components 0 "current cache" "$(get_current_mode)"
         ;;
     -h|--help|"")
         usage
         ;;
     *)
-        apply_wallpaper "$1" 0
+        img="$1"
+        shift
+        mode="$(get_current_mode)"
+        if [[ "${1:-}" == "--mode" && -n "${2:-}" ]]; then
+            mode="$2"
+        fi
+        apply_wallpaper "$img" "$mode" 0
         ;;
 esac

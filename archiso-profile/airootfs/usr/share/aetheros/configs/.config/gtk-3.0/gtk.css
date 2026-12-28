@@ -1,6 +1,1 @@
-@import url("../../.cache/wal/colors-gtk.css");
-
-/* Subtle GTK3 accent and selection polish */
-scrollbar slider {
-    border-radius: 9999px;
-}
+@import url("../../.cache/aether/colors-gtk3.css");

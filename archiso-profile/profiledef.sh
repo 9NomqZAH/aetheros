@@ -36,5 +36,7 @@ file_permissions=(
     ["/usr/local/bin/aether-live-session"]="0:0:755"
     ["/usr/local/bin/aether-theme"]="0:0:755"
     ["/usr/local/bin/aether-power"]="0:0:755"
+    ["/usr/local/bin/aether-fetch"]="0:0:755"
+    ["/usr/local/lib/aether/palette.py"]="0:0:755"
     ["/usr/local/bin/aether-install"]="0:0:755"
 )

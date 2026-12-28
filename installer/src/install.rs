@@ -41,7 +41,14 @@ fn rewrite_gpu_env_block(rel_hypr_path: &str, env_block: &str, dry: bool, tx: &S
     let end = content
         .find("AETHER_GPU_ENV_END")
         .with_context(|| format!("GPU env END marker not found in {full_path}"))?;
-    let updated = format!("{}{}{}", &content[..begin_line_end], env_block, &content[end..]);
+    // Back up to the start of the marker's line so the "-- AETHER_GPU_ENV_END"
+    // comment survives intact (otherwise a bare "AETHER_GPU_ENV_END" token is
+    // left behind and lua fails with a syntax error).
+    let end_line_start = content[..end]
+        .rfind('\n')
+        .map(|i| i + 1)
+        .unwrap_or(0);
+    let updated = format!("{}{}{}", &content[..begin_line_end], env_block, &content[end_line_start..]);
     fs::write(&full_path, updated)
         .with_context(|| format!("Failed writing {full_path}"))?;
     Ok(())
@@ -325,11 +332,12 @@ pub fn build_package_list(cfg: &InstallConfig) -> Vec<&'static str> {
         "wireplumber",
         "bluez",
         "bluez-utils",
-        // Wayland Compositor, Rofi, Wallpaper & Dynamic GTK Theming
+        // Wayland Compositor, Quickshell, Rofi, Wallpaper & Dynamic GTK Theming
         "hyprland",
         "xdg-desktop-portal-hyprland",
         "xdg-desktop-portal-gtk",
         "xorg-xwayland",
+        "quickshell",
         "waybar",
         "rofi",
         "awww",
@@ -345,9 +353,7 @@ pub fn build_package_list(cfg: &InstallConfig) -> Vec<&'static str> {
         "adw-gtk-theme",
         "nwg-look",
         "python",
-        "python-pip",
         "python-pillow",
-        "imagemagick",
         "ttf-jetbrains-mono-nerd",
         "noto-fonts",
         // Minimal User Applications (NO compilers, NO vim/neovim, NO office)
@@ -407,9 +413,14 @@ fn copy_system_configs(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -> Result
         "/etc/systemd/zram-generator.conf",
         "/etc/sudoers.d/wheel",
         "/etc/os-release",
+        "/etc/lsb-release",
+        "/etc/issue",
+        "/etc/motd",
         "/usr/local/bin/net-setup",
         "/usr/local/bin/aether-theme",
         "/usr/local/bin/aether-power",
+        "/usr/local/bin/aether-fetch",
+        "/usr/local/lib/aether/palette.py",
     ];
     for path in files_to_copy {
         let _ = tx.send(InstallEvent::Log(format!("  copy {path} -> /mnt{path}")));
@@ -425,6 +436,8 @@ fn copy_system_configs(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -> Result
         "/mnt/usr/local/bin/net-setup",
         "/mnt/usr/local/bin/aether-theme",
         "/mnt/usr/local/bin/aether-power",
+        "/mnt/usr/local/bin/aether-fetch",
+        "/mnt/usr/local/lib/aether/palette.py",
     ] {
         if !dry && Path::new(bin).exists() {
             run_logged(tx, dry, "chmod", &["755", bin])?;
@@ -433,8 +446,6 @@ fn copy_system_configs(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -> Result
     if !dry && Path::new("/mnt/etc/sudoers.d/wheel").exists() {
         run_logged(tx, dry, "chmod", &["440", "/mnt/etc/sudoers.d/wheel"])?;
     }
-
-    install_pywal_target(dry, tx)?;
 
     // Copy /etc/skel recursively
     run_logged(tx, dry, "cp", &["-a", "/etc/skel/.", "/mnt/etc/skel/"])?;
@@ -741,79 +752,6 @@ fn install_curated_configs(cfg: &InstallConfig, tx: &Sender<InstallEvent>) -> Re
     Ok(())
 }
 
-// Runs a command but only logs a warning on failure: pywal is a nice-to-have,
-// it must never abort the whole installation.
-fn try_logged(tx: &Sender<InstallEvent>, dry: bool, program: &str, args: &[&str], warn: &str) {
-    if let Err(e) = run_logged(tx, dry, program, args) {
-        let _ = tx.send(InstallEvent::Log(format!("  [WARN] {warn}: {e}")));
-    }
-}
-
-fn install_pywal_target(dry: bool, tx: &Sender<InstallEvent>) -> Result<()> {
-    let _ = tx.send(InstallEvent::Log(
-        "  install pywal16 into /opt/pywal16 (venv)".to_string(),
-    ));
-    try_logged(
-        tx,
-        dry,
-        "arch-chroot",
-        &[
-            "/mnt",
-            "python",
-            "-m",
-            "venv",
-            "--system-site-packages",
-            "/opt/pywal16",
-        ],
-        "python venv creation failed",
-    );
-
-    let staged_wheels = Path::new("/opt/aether-wheels");
-    if staged_wheels.exists() && !dry {
-        copy_dir_all(staged_wheels, Path::new("/mnt/tmp/aether-wheels"), dry, tx)?;
-        try_logged(
-            tx,
-            dry,
-            "arch-chroot",
-            &[
-                "/mnt",
-                "/opt/pywal16/bin/pip",
-                "install",
-                "--no-deps",
-                "--no-index",
-                "--find-links",
-                "/tmp/aether-wheels",
-                "pywal16",
-            ],
-            "offline pywal16 wheel install failed",
-        );
-        let _ = fs::remove_dir_all("/mnt/tmp/aether-wheels");
-    } else {
-        try_logged(
-            tx,
-            dry,
-            "arch-chroot",
-            &[
-                "/mnt",
-                "/opt/pywal16/bin/pip",
-                "install",
-                "--no-deps",
-                "pywal16",
-            ],
-            "pywal16 pip install failed (needs network)",
-        );
-    }
-
-    try_logged(
-        tx,
-        dry,
-        "arch-chroot",
-        &["/mnt", "ln", "-sf", "/opt/pywal16/bin/wal", "/usr/local/bin/wal"],
-        "wal symlink failed",
-    );
-    Ok(())
-}
-
 fn build_kernel_cmdline(cfg: &InstallConfig, root_uuid: &str) -> String {
     let mut parts = vec![
         format!("root=UUID={root_uuid}"),
@@ -954,21 +892,22 @@ mod tests {
         assert!(pkgs.contains(&"linux-zen"));
         assert!(pkgs.contains(&"nvidia-open-dkms"));
         assert!(pkgs.contains(&"hyprland"));
+        assert!(pkgs.contains(&"quickshell"));
         assert!(pkgs.contains(&"rofi"));
         assert!(pkgs.contains(&"awww"));
         assert!(pkgs.contains(&"adw-gtk-theme"));
         assert!(pkgs.contains(&"nwg-look"));
         assert!(pkgs.contains(&"dconf"));
-        assert!(pkgs.contains(&"python-pip"));
         assert!(pkgs.contains(&"python-pillow"));
-        assert!(pkgs.contains(&"imagemagick"));
         assert!(pkgs.contains(&"kitty"));
         assert!(pkgs.contains(&"mousepad"));
         assert!(pkgs.contains(&"nano"));
         assert!(pkgs.contains(&"sbctl"));
-        // Verify zero bloat exclusions and fuzzel removal
+        // Verify zero bloat exclusions and removed external dependencies
         for forbidden in [
             "fuzzel",
+            "python-pip",
+            "imagemagick",
             "gcc",
             "clang",
             "vim",

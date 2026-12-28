@@ -1,6 +1,6 @@
 -- ==============================================================================
 -- Hyprland Configuration - AetherOS Curated Experience (Lua)
--- Dynamic Pywal theming, Rofi Wayland, awww wallpaper daemon, polished rice.
+-- Quickshell desktop shell, dynamic perceptual theming, Rofi Wayland & awww.
 -- ==============================================================================
 
 -- GPU environment (NVIDIA defaults; aether-install rewrites this block for AMD/Intel)
@@ -36,13 +36,13 @@ if aether_gpu_driver() == "vmwgfx" then
     hl.env("LIBGL_ALWAYS_SOFTWARE", "1")
 end
 
--- Load dynamic Pywal palette (with TokyoNight fallback)
+-- Load dynamic Aether palette (with TokyoNight fallback)
 local home = os.getenv("HOME") or ""
-local wal_ok, wal_colors = pcall(dofile, home .. "/.cache/wal/colors-hyprland.lua")
-local c = (wal_ok and type(wal_colors) == "table") and wal_colors or {
+local pal_ok, pal_colors = pcall(dofile, home .. "/.cache/aether/colors-hyprland.lua")
+local c = (pal_ok and type(pal_colors) == "table") and pal_colors or {
     active1  = "rgba(7aa2f7ee)",
     active2  = "rgba(bb9af7ee)",
-    inactive = "rgba(41486888)",
+    inactive = "rgba(323d5e99)",
 }
 
 -- Monitor (auto-detect preferred resolution & refresh rate)
@@ -61,11 +61,10 @@ local files     = "kitty -e yazi"
 local wallpick  = "aether-theme --pick"
 local powermenu = "aether-power"
 
--- Autostart essential daemons + wallpaper & Pywal initialization
+-- Autostart Quickshell (Bar + NotificationServer + Volume OSD + Quick Panel), awww & polkit
 hl.on("hyprland.start", function ()
     hl.exec_cmd("awww-daemon")
-    hl.exec_cmd("waybar")
-    hl.exec_cmd("mako")
+    hl.exec_cmd("quickshell")
     hl.exec_cmd("systemctl --user start hyprpolkitagent")
     hl.exec_cmd("aether-theme --init")
 end)
@@ -84,7 +83,7 @@ hl.config({
     },
 })
 
--- General appearance (dynamically themed by Pywal)
+-- General appearance (dynamically themed by aether-theme)
 hl.config({
     general = {
         gaps_in                 = 6,
@@ -162,12 +161,6 @@ hl.window_rule({
     float    = true,
     size     = { 760, 560 },
     rounding = 12,
-})
-
-hl.window_rule({
-    name  = "rofi-float",
-    match = { class = "^rofi$" },
-    float = true,
 })
 
 hl.window_rule({

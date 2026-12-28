@@ -413,17 +413,33 @@ fn render_welcome(f: &mut Frame, area: Rect, state: &AppState) {
 
     let lines = vec![
         Line::from(Span::styled(
-            format!("Welcome to {}!", distro_name()),
+            "        /\\          ▄▀█ █▀▀ ▀█▀ █ █ █▀▀ █▀█ █▀█ █▀",
+            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+        )),
+        Line::from(Span::styled(
+            "       /  \\         █▀█ ██▄  █  █▀█ ██▄ █▀▄ █▄█ ▄█",
             Style::default().fg(CYAN).add_modifier(Modifier::BOLD),
         )),
-        Line::from(""),
         Line::from(Span::styled(
-            "Pure, zero-bloat Arch Linux built for Wayland (Hyprland), NVIDIA gaming, and developers.",
+            "      / /\\ \\",
+            Style::default().fg(ACCENT),
+        )),
+        Line::from(Span::styled(
+            "    _/ /  \\ \\_      Arch • Hyprland • Quickshell",
             Style::default().fg(FG),
         )),
         Line::from(Span::styled(
-            "Ships ONLY essential drivers, PipeWire/BlueZ, Hyprland, kitty, mousepad, and yazi.",
+            "   /__ \\  / __\\     Wayland • Gaming • Adaptive GTK",
             Style::default().fg(MUTED),
+        )),
+        Line::from(Span::styled(
+            "       \\/",
+            Style::default().fg(ACCENT),
+        )),
+        Line::from(""),
+        Line::from(Span::styled(
+            format!("Welcome to {}!", distro_name()),
+            Style::default().fg(CYAN).add_modifier(Modifier::BOLD),
         )),
         Line::from(""),
         Line::from(Span::styled("Pre-flight System Checks:", Style::default().fg(ACCENT).add_modifier(Modifier::BOLD))),
@@ -626,7 +642,7 @@ fn render_desktop(f: &mut Frame, area: Rect, state: &AppState) {
         &[
             (
                 "AetherOS Curated Configs (Recommended)",
-                "Polished Hyprland rice: Rofi Wayland, awww wallpapers, Pywal dynamic GTK3/GTK4/Waybar/Hyprland/Kitty theming, nano & nwg-look.",
+                "Polished Quickshell + Hyprland rice: Rofi Wayland, awww wallpapers, custom perceptual palette engine (GTK2/3/4/Quickshell/Kitty), nano & nwg-look.",
             ),
             (
                 "Stock Defaults",
@@ -787,7 +803,7 @@ fn render_summary(f: &mut Frame, area: Rect, state: &AppState) {
                 "Stock defaults"
             },
         ),
-        kv("Desktop & Apps:", "Hyprland, Waybar, Rofi, awww, Pywal16, Mako, Kitty, Mousepad, Nano, Yazi, nwg-look"),
+        kv("Desktop & Apps:", "Hyprland, Quickshell, Rofi, awww, aether-theme, Kitty, Mousepad, Nano, Yazi, nwg-look"),
         kv("Networking:", "iwd + systemd-networkd + systemd-resolved"),
         Line::from(""),
         Line::from(Span::styled(

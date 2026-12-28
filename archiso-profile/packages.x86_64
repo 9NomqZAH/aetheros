@@ -60,11 +60,12 @@ wireplumber
 bluez
 bluez-utils
 
-# --- Wayland Compositor (Hyprland), Rofi, Wallpaper & Dynamic GTK Theming ---
+# --- Wayland Compositor (Hyprland), Quickshell, Rofi, Wallpaper & Dynamic GTK Theming ---
 hyprland
 xdg-desktop-portal-hyprland
 xdg-desktop-portal-gtk
 xorg-xwayland
+quickshell
 waybar
 rofi
 awww
@@ -80,9 +81,7 @@ dconf
 adw-gtk-theme
 nwg-look
 python
-python-pip
 python-pillow
-imagemagick
 ttf-jetbrains-mono-nerd
 noto-fonts
 

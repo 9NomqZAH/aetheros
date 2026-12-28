@@ -6,9 +6,10 @@ A reproducible, zero-bloat custom Arch Linux distribution tailored for **Wayland
 
 ## Design Principles & Architecture
 
-- **Zero Bloat:** Ships **only** essential firmware/drivers, PipeWire audio, Bluetooth, `iwd` + `systemd-networkd`/`systemd-resolved`, Hyprland + Waybar + Rofi (`rofi`, native Wayland 2.0+) + `awww` + Mako + `pywal16` + `adw-gtk-theme`/`nwg-look`, `kitty`, `mousepad`, `nano`, and `yazi`.
+- **Zero Bloat:** Ships **only** essential firmware/drivers, PipeWire audio, Bluetooth, `iwd` + `systemd-networkd`/`systemd-resolved`, Hyprland + **Quickshell** + Rofi (`rofi`, native Wayland 2.0+) + `awww` + `adw-gtk-theme`/`nwg-look` + `python-pillow`, `kitty`, `mousepad`, `nano`, and `yazi`.
   - **No pre-installed compilers** (`gcc`, `clang`), **no** `vim`/`neovim`, **no** `git`, **no** office suites, **no** browsers, and **no** game launchers (`steam`/`lutris`). Developers install their preferred toolchain cleanly via `pacman`.
-  - **Dynamic Pywal Theming:** `aether-theme` uses `awww` + `pywal16` (`wal`) templates in `~/.config/wal/templates/` to extract colors from any wallpaper and live-reload Hyprland borders, Waybar, Rofi, Kitty, Mako notifications, and GTK3/GTK4 (`adw-gtk3-dark` + `libadwaita`) simultaneously.
+  - **Custom Pywal-Alternative Theme Engine (`aether-theme` + `palette.py`):** Uses perceptual median-cut quantization and WCAG contrast enforcement in pure Python + Pillow (zero PyPI/AUR packages) to generate a complete tonal palette (`~/.cache/aether/colors.json`, `colors.sh`, `colors-hyprland.lua`, `colors-rofi.rasi`, `colors-kitty.conf`, `colors-gtk3.css`, `colors-gtk4.css`) and live-reload Quickshell, Hyprland borders, Kitty, Rofi, and all GTK2/GTK3/GTK4 widgets simultaneously.
+  - **Custom Arch-Based Identity:** Signature AetherOS ASCII crest across `/etc/issue`, `/etc/motd`, `aether-fetch`, `aether-install`, `os-release`, `lsb-release`, and boot menus.
   - Note on DKMS: When selecting `linux-zen` + `nvidia-open-dkms` or `nvidia-dkms` on the installed target, Arch's `dkms` package pulls `gcc`/`make` as transitive DKMS dependencies on the target system. The **Live ISO** itself uses prebuilt `nvidia-open` on `linux` and compiles `aether-install` on the build host so **no Rust toolchain or compilers exist inside the ISO**.
 - **Centralized Branding (`distro.conf`):** Change `DISTRO_NAME`, `DISTRO_ID`, `DISTRO_ISO_LABEL`, or `DEFAULT_HOSTNAME` once in `distro.conf` and rebuild. `build.sh` propagates branding to `profiledef.sh`, `os-release`, boot menus, and the compiled `aether-install` binary.
 - **Fast Boot & Secure Boot (`systemd-boot` + `sbctl`):**
@@ -47,12 +48,15 @@ aetheros/
 │       │       └── zram-generator.conf
 │       ├── root/.bash_profile          # Auto-launches aether-install on TTY1
 │       └── usr/
-│           ├── local/bin/
-│           │   ├── net-setup           # Interactive Wi-Fi helper wrapping iwctl
-│           │   ├── aether-live-session # Optional live Hyprland test session launcher
-│           │   ├── aether-theme        # Wallpaper (awww) + Pywal16 dynamic reload controller
-│           │   └── aether-power        # Rofi session/power menu
-│           └── share/aetheros/configs/ # Curated desktop rice (Hyprland Lua, Rofi, Waybar, Pywal templates, GTK3/4, default wallpaper)
+│           ├── local/
+│           │   ├── bin/
+│           │   │   ├── net-setup           # Interactive Wi-Fi helper wrapping iwctl
+│           │   │   ├── aether-live-session # Optional live Hyprland test session launcher
+│           │   │   ├── aether-theme        # Wallpaper (awww) + perceptual theme controller
+│           │   │   ├── aether-power        # Rofi session/power menu
+│           │   │   └── aether-fetch        # Custom AetherOS ASCII & system info fetch
+│           │   └── lib/aether/palette.py   # Custom Pywal-alternative perceptual palette engine
+│           └── share/aetheros/configs/     # Curated desktop rice (Hyprland Lua, Quickshell QML, Rofi, GTK2/3/4, default wallpaper)
 └── installer/
     ├── Cargo.toml                      # Rust workspace manifest (ratatui + crossterm + serde)
     └── src/
@@ -82,10 +86,10 @@ DEFAULT_HOSTNAME="myos"
 
 ### Prerequisites
 
-Install `archiso`, `rust`, and `python-pip` on an Arch Linux build host:
+Install `archiso` and `rust` on an Arch Linux build host:
 
 ```bash
-sudo pacman -S --needed archiso rust python-pip
+sudo pacman -S --needed archiso rust
 ```
 
 ### Build

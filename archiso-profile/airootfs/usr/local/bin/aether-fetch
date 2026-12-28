@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# aether-fetch: Custom AetherOS ASCII & system telemetry banner (zero external dependencies)
+
+RESET=$'\033[0m'
+BOLD=$'\033[1m'
+ACCENT=$'\033[38;2;122;162;247m'
+ACCENT2=$'\033[38;2;187;154;247m'
+INFO=$'\033[38;2;125;207;255m'
+MUTED=$'\033[38;2;130;140;175m'
+
+hex_to_ansi() {
+    local hex="${1#\#}"
+    [[ ${#hex} -eq 6 ]] || return 1
+    printf '\033[38;2;%d;%d;%dm' "0x${hex:0:2}" "0x${hex:2:2}" "0x${hex:4:2}"
+}
+
+if [[ -f "${HOME}/.cache/aether/colors.sh" ]]; then
+    # shellcheck disable=SC1091
+    source "${HOME}/.cache/aether/colors.sh"
+    [[ -n "${AETHER_ACCENT:-}" ]] && ACCENT="$(hex_to_ansi "$AETHER_ACCENT" || printf '%s' "$ACCENT")"
+    [[ -n "${AETHER_ACCENT_ALT:-}" ]] && ACCENT2="$(hex_to_ansi "$AETHER_ACCENT_ALT" || printf '%s' "$ACCENT2")"
+    [[ -n "${AETHER_INFO:-}" ]] && INFO="$(hex_to_ansi "$AETHER_INFO" || printf '%s' "$INFO")"
+fi
+
+os_name="AetherOS (Arch Linux)"
+if [[ -f /etc/os-release ]]; then
+    # shellcheck disable=SC1091
+    source /etc/os-release
+    os_name="${PRETTY_NAME:-$os_name}"
+fi
+
+kernel="$(uname -r)"
+host="$(uname -n)"
+user="${USER:-$(id -un)}"
+uptime_str="$(uptime -p 2>/dev/null | sed 's/^up //' || echo 'unknown')"
+shell_name="$(basename "${SHELL:-bash}")"
+wm="${XDG_CURRENT_DESKTOP:-TTY}"
+pkgs="$(pacman -Qq 2>/dev/null | wc -l || echo '?')"
+cpu_model="$(awk -F': ' '/model name/ {gsub(/\(R\)|\(TM\)|CPU /,"",$2); print $2; exit}' /proc/cpuinfo 2>/dev/null || echo 'x86_64')"
+mem_info="$(awk '/MemTotal/ {t=$2} /MemAvailable/ {a=$2} END {if (t>0) printf "%.1f / %.1f GiB", (t-a)/1048576, t/1048576}' /proc/meminfo 2>/dev/null || echo '?')"
+
+cat <<EOF
+
+${ACCENT}          /\\          ${BOLD}${user}@${host}${RESET}
+${ACCENT}         /  \\         ${MUTED}─────────────────────────────${RESET}
+${ACCENT}        / /\\ \\        ${INFO}OS${RESET}        ${os_name}
+${ACCENT2}       / /  \\ \\       ${INFO}Kernel${RESET}    ${kernel}
+${ACCENT2}     _/ / /\\ \\ \\_     ${INFO}Uptime${RESET}    ${uptime_str}
+${ACCENT}    /___\\ \\/ /___\\    ${INFO}Packages${RESET}  ${pkgs} (pacman)
+${ACCENT2}         \\  /         ${INFO}Shell${RESET}     ${shell_name}
+${ACCENT}          \\/          ${INFO}Desktop${RESET}   ${wm} (Quickshell)
+                      ${INFO}CPU${RESET}       ${cpu_model}
+                      ${INFO}Memory${RESET}    ${mem_info}
+                      ${ACCENT}███${ACCENT2}███${INFO}███${RESET}
+
+EOF

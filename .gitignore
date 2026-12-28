@@ -8,3 +8,7 @@ out/
 # Local test artifacts
 aether-disk.qcow2
 OVMF_VARS.fd
+
+# Python bytecode
+__pycache__/
+*.pyc
